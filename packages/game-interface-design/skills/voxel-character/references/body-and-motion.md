@@ -47,8 +47,14 @@ The head is a flat image, so the bake gives it a stand-in volume (`head.blobs`: 
 coordinates, by default the skull and the chin). Two things use it:
 
 - Ordering: a body pixel nearer than the stand-in surface is copied to the layer drawn over the head. This is what
-  makes the near shoulder, the near arm and a pick slung on the near shoulder cover the head. Apply it to every part;
-  exempting tools to hide a crossing breaks perspective everywhere else.
+  makes the near shoulder, the near arm and a pick slung on the near shoulder cover the head. Apply it to every limb,
+  tool and shield; exempting tools to hide a crossing breaks perspective everywhere else.
+- The torso is the exception, because a painted beard hangs straight down inside the chest's depth while a real one
+  drapes over it. From the front and the side the torso never covers the head. In the three back views (0, 2, 14)
+  it covers the head image below the nape, and it is drawn between the face and the hat, so a beard painted in a
+  back view disappears and a hood still drapes over the back. Hair that hangs down the back needs its own stand-in
+  after the skull, centred less than 4 voxels forward of the neck, for example `[[0, -5, 26], 6]`; without one the
+  shoulders cut it. A spec whose only stand-ins sit forward of that keeps nothing below the nape.
 - Collision: while posing, a held tool or a hand inside the stand-ins moves the grip out the shortest way. Swings
   then pass beside the head instead of through the face.
 

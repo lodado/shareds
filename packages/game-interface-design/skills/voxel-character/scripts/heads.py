@@ -3,6 +3,7 @@ turns a generated five-view sheet into the eight game-size views the bake and th
 
   python heads.py layout <out.png>
   python heads.py import <sheet.png> <out.png> [--hat] [--drape] [--sit-on-hair] [--brim R] [--scale S]
+  python heads.py preview <face strip.png> <hat strip.png> <out.png> [--zoom N]
 
 A sheet holds five heads of one character in a row: front, front three-quarter facing right, right
 profile, back three-quarter facing right, back. The left-facing views are mirrors of the right ones.
@@ -29,6 +30,7 @@ VIEWS = 5
 MIRROR = {1: 7, 2: 6, 3: 5}
 KEY = (255, 0, 255)  # a hat sheet's head is painted this colour, so the import can tell head from hat
 CHIN = 0.75  # the layout head's chin sits this share of its width below the brim line (it is 1.25 times as tall as wide)
+LAYOUT_HEAD = 0.6  # the layout head's width as a share of its fifth of the sheet
 
 
 def layout(out):
@@ -48,7 +50,7 @@ def layout(out):
         img = Image.fromarray(
             rig.PAL[code[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]]
         )
-        k = int(cell * 0.6 / img.width)
+        k = int(cell * LAYOUT_HEAD / img.width)
         img = img.resize((img.width * k, img.height * k), Image.NEAREST)
         mask = Image.fromarray(
             ((code[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1] > 0) * 255).astype(
@@ -110,7 +112,7 @@ def palette_for(arr, solid):
     )
 
 
-def import_sheet(path, out, hat=False, drape=False, sit=False, brim=0.5, scale=SCALE):
+def import_sheet(path, out, hat=False, drape=False, sit=False, brim=None, scale=SCALE):
     arr = np.array(Image.open(path).convert("RGBA"))
     solid = opaque(arr)
     runs = heads_on(solid)
@@ -127,17 +129,26 @@ def import_sheet(path, out, hat=False, drape=False, sit=False, brim=0.5, scale=S
     rgb = arr[..., :3].astype(int)
     exact = solid & (np.abs(rgb - KEY).max(-1) <= 30)
     key_head = hat and exact.sum() > 0.01 * solid.sum()
-    if key_head:  # the key plus the magenta the generator blended into the head's edge
-        hue = (rgb[..., 0] - rgb[..., 1] > 90) & (rgb[..., 2] - rgb[..., 1] > 90)
-        code[solid & hue & grow(exact, 4)] = len(pal)
+    if key_head:  # the key plus the magenta the generator blended into the head's edge, however wide
+        hue = solid & (rgb[..., 0] - rgb[..., 1] > 50) & (rgb[..., 2] - rgb[..., 1] > 50)
+        keyed = exact
+        for _ in range(64):
+            nxt = keyed | (grow(keyed, 2) & hue)
+            if (nxt == keyed).all():
+                break
+            keyed = nxt
+        code[keyed] = len(pal)
         pal = np.vstack([pal, KEY])
     step = arr.shape[1] / VIEWS / (CELL_PX * scale)  # sheet pixels per game pixel
     front = runs[0][1] - runs[0][0]
+    # The brim sits half a skull width below the crown. A beard or big hair widens the front view past the
+    # skull, so the default measures against the layout head instead; --brim is a share of the front view.
+    drop = brim * front if brim is not None else 0.5 * min(front, arr.shape[1] / VIEWS * LAYOUT_HEAD)
     views, anchors = {}, {}
     for col, (x0, x1) in enumerate(runs):
         mine = code[:, x0:x1]
         top = np.nonzero((mine >= 0).any(1))[0].min()
-        anchors[col] = (top, top + brim * front)  # brim: a fixed share of the front view's width below the crown
+        anchors[col] = (top, top + drop)
     if key_head:  # pin the hat by the painted head under it, measured like the layout head: chin and width
         head = [code[:, x0:x1] == len(pal) - 1 for x0, x1 in runs]
         width = head[0].sum(1).max()
@@ -194,7 +205,10 @@ def keyed_headwear(v):
     a = v[..., 3] > 0
     key = a & (v[..., :3] == KEY).all(-1)
     rows = np.arange(CELL)[:, None]
-    loose = a & ~key & ~(grow(key, 2) & (rows > BRIM_Y))  # the head's outline sits right around the key
+    # The head's outline is dark, sits right around the key and faces the empty sheet. Dark cloth between the
+    # key and the rest of a hat is the hat's.
+    dark = v[..., :3].max(-1) < 80
+    loose = a & ~key & ~(grow(key, 2) & dark & (rows > BRIM_Y) & grow(~a, 3))
     keep = loose & (rows <= BRIM_Y)
     for _ in range(CELL):  # brim edges and cloth that hang from the hat itself
         nxt = grow(keep) & loose
@@ -204,6 +218,17 @@ def keyed_headwear(v):
     out = v.copy()
     out[~keep] = 0
     return out
+
+
+def opening(v):
+    """Where a face shows through a hat above the brim: between the hat's sides and under its top."""
+    a = v[..., 3] > 0
+    left = np.maximum.accumulate(a, axis=1)
+    right = np.maximum.accumulate(a[:, ::-1], axis=1)[:, ::-1]
+    above = np.maximum.accumulate(a, axis=0)
+    hole = ~a & left & right & above
+    hole[BRIM_Y + 1 :] = False
+    return hole
 
 
 def headwear(v, drape, sit):
@@ -251,10 +276,34 @@ def headwear(v, drape, sit):
     return out
 
 
+def preview(face, hat, out, zoom=6):
+    """A face strip under a hat strip, composed the way the page does it, enlarged on a flat ground."""
+    f = np.array(Image.open(face).convert("RGBA"))
+    h = np.array(Image.open(hat).convert("RGBA"))
+    meta = Path(hat).with_suffix(".json")
+    if not (meta.exists() and json.loads(meta.read_text()).get("sitOnHair")):
+        shown = np.hstack([opening(h[:, c * CELL : (c + 1) * CELL]) for c in range(8)])
+        shown[BRIM_Y + 1 :] = True
+        f[~shown] = 0
+    on = h[..., 3] > 0
+    f[on] = h[on]
+    ground = np.empty_like(f)
+    ground[...] = (86, 92, 110, 255)
+    ground[f[..., 3] > 0] = f[f[..., 3] > 0]
+    im = Image.fromarray(ground, "RGBA")
+    im.resize((im.width * zoom, im.height * zoom), Image.NEAREST).save(out)
+    print(f"wrote {out}: 8 views at {zoom}x, front first")
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("layout").add_argument("out")
+    pre = sub.add_parser("preview")
+    pre.add_argument("face")
+    pre.add_argument("hat")
+    pre.add_argument("out")
+    pre.add_argument("--zoom", type=int, default=6)
     imp = sub.add_parser("import")
     imp.add_argument("sheet")
     imp.add_argument("out")
@@ -274,13 +323,16 @@ def main():
     imp.add_argument(
         "--brim",
         type=float,
-        default=0.5,
-        help="brim depth below the crown, as a share of the front width",
+        default=None,
+        help="brim depth below the crown, as a share of the front width (default: half the front width or half the layout head's width, whichever is smaller); ignored for a hat on a magenta head",
     )
     imp.add_argument("--scale", type=float, default=SCALE)
     a = ap.parse_args()
     if a.cmd == "import" and (a.drape or a.sit_on_hair) and not a.hat:
         ap.error("--drape and --sit-on-hair only apply with --hat")
+    if a.cmd == "preview":
+        preview(a.face, a.hat, a.out, a.zoom)
+        return
     if a.cmd == "layout":
         layout(a.out)
     else:

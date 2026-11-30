@@ -224,7 +224,7 @@ def attack(_):
                 foot_lo=(-6.5, 5, 2.5, 6),
                 foot_hi=(6.5, -3, 0, 0),
                 hand_hi=(15, 12, 21),
-                weapon=("hand", 30, -3, 0),
+                weapon=("hand", 30, -45, 0),  # out past the shoulder, clear of the face from the front diagonal
                 hand_lo=(-15.5, 6, 21),
                 chin=-3,
             ),
@@ -338,13 +338,48 @@ def mine(_):
 
     return [
         (s(-2.5, 0, 13, 0, (1, 14, 19), 62, -6, 3, 6), 110, "hold"),
-        (s(-1.5, -1, 1, -14, (5, 9, 28), 4, -10, -5), 100, "anticipation"),
-        (s(0.0, -2, -12, -24, (6, 2, 28), -62, -10, -10, -8), 190, "anticipation"),
+        (s(-1.5, -1, 1, -14, (8, 13, 20), 60, -20, -5), 100, "anticipation"),  # hands stay below the chin: raised in front, they and the haft hid the face
+        (s(0.0, -2, -12, -24, (6, 3, 26), -80, -10, -10, -8), 190, "anticipation"),  # the haft lies back over the shoulder, below the eyes in profile
         (s(-2.0, 0, 12, -4, (3, 10, 23), 90, -4, 6), 40, "smear"),
         (s(-5.0, 2.5, 31, 9, (0, 16, 15), 108, 2, 20, 8), 90, "impact"),
         (s(-4.0, 2, 24, 5, (1, 15, 18), 90, 0, 6, 4), 90, "follow-through"),
         (s(-3.5, 1, 20, 2, (1, 15, 19), 82, -3, 2, 6), 130, "recovery"),
         (s(-2.8, 0.5, 15, 0, (1, 14, 19), 70, -5, 3, 6), 100, "recovery"),
+    ]
+
+
+def dig(_):
+    """A low swing that buries the tool in the ground ahead of the feet: for digging down."""
+    w = dict(
+        space="world",
+        tool="weapon_mattock",
+        shield=("back",),
+        foot_lo=(-7, 6, 0, 0),
+        foot_hi=(7, -5, 0, 0),
+    )
+
+    def s(pz, py, lean, twist, grip, pitch, az, chin, head=0):
+        return P(
+            **w,
+            pelvis=(0, py, pz),
+            lean=lean,
+            twist=twist,
+            head_yaw=-twist * 0.6,
+            head_pitch=head,
+            grip=grip,
+            weapon=("two", pitch, az, 180),
+            chin=chin,
+        )
+
+    return [
+        (s(-3.0, 0, 16, 0, (1, 14, 17), 100, -6, 3, 8), 110, "hold"),
+        (s(-1.5, -1, 1, -14, (8, 13, 20), 60, -20, -5), 100, "anticipation"),  # hands stay below the chin: raised in front, they and the haft hid the face
+        (s(0.0, -2, -12, -24, (6, 3, 26), -80, -10, -10, -8), 190, "anticipation"),  # the haft lies back over the shoulder, below the eyes in profile
+        (s(-2.5, 0, 14, -4, (3, 10, 22), 95, -4, 6), 40, "smear"),
+        (s(-6.5, 2.5, 34, 9, (0, 15, 12), 124, 2, 20, 10), 90, "impact"),
+        (s(-5.5, 2, 28, 5, (1, 15, 14), 112, 0, 6, 6), 90, "follow-through"),
+        (s(-4.5, 1, 22, 2, (1, 15, 16), 104, -3, 2, 8), 130, "recovery"),
+        (s(-3.5, 0.5, 18, 0, (1, 14, 17), 100, -5, 3, 8), 100, "recovery"),
     ]
 
 
@@ -408,6 +443,7 @@ ACTIONS = {
     "block": dict(build=block, loop=False, hitstopMs=70, shakePx=1),
     "hurt": dict(build=hurt, loop=False),
     "mine": dict(build=mine, loop=True, hitstopMs=80, shakePx=1),
+    "dig": dict(build=dig, loop=True, hitstopMs=80, shakePx=1),
     "chop": dict(build=chop, loop=True, hitstopMs=80, shakePx=1),
     "gather": dict(build=gather, loop=False),
 }
