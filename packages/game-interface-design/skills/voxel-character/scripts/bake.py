@@ -29,7 +29,7 @@ import parts as mp  # noqa: E402
 import render as R  # noqa: E402
 import rig  # noqa: E402
 from anims import ACTIONS  # noqa: E402
-from heads import BRIM_Y, CELL, CX  # noqa: E402
+from heads import BRIM_Y, CELL, CX, opening  # noqa: E402
 from spec import SPEC  # noqa: E402
 
 HERE = SPEC_PATH.parent
@@ -116,7 +116,7 @@ def head_depth(inst, C):
 
 
 def layers(name, act, k, d):
-    """Body under the head, body over the head, and where the head's brim lands on screen."""
+    """Body under the head, body between face and hat, body over the head, and where the brim lands on screen."""
     lo = F.loadout(name)
     inst, _ = solved(lo, ACTIONS[act]["build"](lo)[k][0])
     rig.pose = lambda l, q: (
@@ -131,13 +131,61 @@ def layers(name, act, k, d):
     head = next(i for i in inst if i.name == "head")
     brim = head.pos + head.M @ (np.array([0.0, 0.0, BRIM_Z]) - rig.NECK)
     x, y = R.project(brim[None, :], C)[0, :2]
+    over, under, _, _ = ordered(inst, d)
+    mid, top = np.zeros_like(base), np.zeros_like(base)
+    mid[under] = base[under]
+    top[over] = base[over]
+    return base, mid, top, (float(x), float(y))
+
+
+# Hair and a beard drape over the torso, but the painted ones hang straight down inside its depth.
+DRAPED_OVER = ("chest", "belt", "skirt_lo", "skirt_hi", "neck")
+
+
+FRONT_Y = 4.0  # a stand-in whose centre is this far forward of the neck hangs in front: a beard, not hair
+NAPE = 0.7  # how far below the skull centre the nape sits, as a share of the skull's height on screen
+
+
+def ordered(inst, d):
+    """What is drawn over the head image: (over the whole head, over the face but under the hat, part index, names)."""
     body = [i for i in inst if i.name not in ("head", "chin")]
     _, ident, depth = R.render(body, d, rig.DARK, 16)
-    # Every body pixel nearer than the head covers it: the near shoulder, a tool on the near shoulder.
-    over = (ident > 0) & (depth < head_depth(inst, C) - 0.5)
-    top = np.zeros_like(base)
-    top[over] = base[over]
-    return base, top, (float(x), float(y))
+    names = [None] + [i.name for i in body]
+    torso = np.isin(ident, [n for n, name in enumerate(names) if name in DRAPED_OVER])
+    C = R.camera(d, 16)
+    # Every limb, tool and shield pixel nearer than the head covers it: the near shoulder, a tool on it.
+    over = (ident > 0) & ~torso & (depth < head_depth(inst, C) - 0.5)
+    # In the painted back views the back covers the head image below the nape: a beard the generator drew there.
+    # It is drawn under the hat, so a hood draped over the back stays. Hair down the back needs a stand-in of
+    # its own at or behind the neck; where that is nearer than the back, the hair stays.
+    under = np.zeros(ident.shape, bool)
+    if ((d - 8) // 2) % 8 in (3, 4, 5):  # the columns the page shows as back views
+        blobs = blobs_of(inst)
+        ys, xs = np.mgrid[0 : R.CH, 0 : R.CW] + 0.5
+        half = blobs[0][1] * R.ZY * math.cos(R.ELEV)  # the skull's half height on screen
+        hair = np.full(ident.shape, math.inf)
+        for (c, r), (rest, _) in list(zip(blobs, BLOBS))[1:]:
+            if rest[1] < FRONT_Y:
+                sx, sy, sd = R.project(c[None, :], C)[0]
+                rr = ((xs - sx) / (r * R.ZX)) ** 2 + ((ys - sy) / (r * R.ZY * math.cos(R.ELEV))) ** 2
+                hair = np.where(rr < 1, np.minimum(hair, sd - r * np.sqrt(np.clip(1 - rr, 0, 1))), hair)
+        under = torso & (ys > R.project(blobs[0][0][None, :], C)[0, 1] + NAPE * half) & (depth < hair - 0.5)
+    return over, under, ident, names
+
+
+def covering_of(inst, d):
+    """Mask of body pixels drawn over the head, with the part index per pixel and the part names."""
+    over, _, ident, names = ordered(inst, d)
+    return over, ident, names
+
+
+def under_hat_of(inst, d):
+    """Mask of torso pixels drawn over the face and under the hat."""
+    return ordered(inst, d)[1]
+
+
+def covering(lo, q, d):
+    return covering_of(solved(lo, q)[0], d)
 
 
 def uri(im):
@@ -207,10 +255,11 @@ def main():
                 for d in a["dirs"]:
                     fr = [layers(name, a["source"], k, d) for k in range(len(timing))]
                     h, w = fr[0][0].shape[:2]
-                    sheet = Image.new("RGBA", (w * len(fr), h * 2))
-                    for i, (b, top, (ax, ay)) in enumerate(fr):
+                    sheet = Image.new("RGBA", (w * len(fr), h * 3))
+                    for i, (b, mid, top, (ax, ay)) in enumerate(fr):
                         sheet.paste(Image.fromarray(b, "RGBA"), (i * w, 0))
-                        sheet.paste(Image.fromarray(top, "RGBA"), (i * w, h))
+                        sheet.paste(Image.fromarray(mid, "RGBA"), (i * w, h))
+                        sheet.paste(Image.fromarray(top, "RGBA"), (i * w, h * 2))
                         ys, xs = np.nonzero(b[..., 3])
                         lo_x, hi_x, lo_y, hi_y = (
                             min(lo_x, xs.min()),
@@ -231,7 +280,7 @@ def main():
                     key = f"{tool}|{'on' if shield else 'off'}|{act}|{d}"
                     data["body"][key] = {
                         "src": uri(sheet),
-                        "at": [[round(f[2][0], 2), round(f[2][1], 2)] for f in fr],
+                        "at": [[round(f[3][0], 2), round(f[3][1], 2)] for f in fr],
                     }
                     data["w"], data["h"] = w, h
             print(f"baked {tool}, shield {'on' if shield else 'off'}", flush=True)
@@ -247,6 +296,12 @@ def main():
             k: {"src": uri(img), "label": label, "sitOnHair": sit}
             for k, (img, label, sit) in sets.items()
         }
+    for k, (img, _, _) in hats.items():  # where the face shows through the hat above the brim
+        a = np.array(img)
+        mask = np.zeros_like(a)
+        for col in range(8):
+            mask[:, col * CELL : (col + 1) * CELL, 3] = opening(a[:, col * CELL : (col + 1) * CELL]) * 255
+        data["hats"][k]["open"] = uri(Image.fromarray(mask, "RGBA"))
     data["cx"], data["brimY"], data["cell"] = CX, BRIM_Y, CELL
     data["coat"] = [list(c) for c in mp.RAMP["coat"]]
     data["coats"] = SPEC.get("coats", {"base": {"label": "base", "ramp": None}})

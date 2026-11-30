@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.6 — 2026-11-30
+
+- `voxel-character`: fixes found by running the skill from its text alone. Import: a beard wider than the skull no longer lowers the brim (a helmet covered the eyes), a hood keeps its thin rim and its face opening shows the face, and no magenta tint survives. Bake: the torso no longer hides a beard in profile, and in the back views the back covers a beard painted there while a hood stays draped over it (the body sheet gains a middle row, drawn between face and hat). Poses: the `mine` wind-up keeps the hands below the chin so the haft stays off the face on screen, and a new `dig` action swings into the floor ahead of the feet. Twelve check cases cover them; SKILL.md lists the `ui` keys and a contact-sheet snippet. `references/improving.md` records the loop that found them: blind trial, coverage count, fix with a failing case first, independent review, second trial. `heads.py preview` shows a hat on a face before the bake, and the hat brief is written out in full with the rim above the eyebrows.
+
 ## 0.12.5 — 2026-11-28
 
 - `voxel-character`: a tool carried back over the shoulder is drawn on top of the shoulder cap, with the hand closed over it (`rest=True`, a new pose value), and the carrying elbow hangs down (`elbow_hi`, also new) in the idle and the walk. Seen from the tool side the cap used to swallow the middle of the haft, so the tool stuck into the chest and the hand held nothing. Two check cases cover it.
