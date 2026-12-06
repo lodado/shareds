@@ -14,7 +14,7 @@ version bump its contract test requires (one version in the plugin's `package.js
 installs:
 
 ```sh
-git -C ~/orca/my-Vibe-Coding-Helper pull --ff-only origin main  # Codex's local marketplace source; skip if it has local work
+git -C ~/orca/my-Vibe-Coding-Helper pull --ff-only origin main  # Codex's local marketplace source; only while it is on main with no local work
 claude plugin marketplace update my-vibe-coding-helper
 claude plugin update <plugin>@my-vibe-coding-helper
 codex plugin add <plugin>@my-vibe-coding-helper
