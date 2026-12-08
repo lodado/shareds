@@ -565,6 +565,13 @@ test('[R5] commitFolders follows a command substitution in quotes or backticks',
     ['git commit -m "$(cat <<\'EOF\'\nfeat: x\n\n1) use `git -C /x commit` :)\nEOF\n)"', [SESSION]],
     // What stands inside a substitution belongs to it: its own backticks run where it has moved.
     ['echo "$(cd /x && echo `git commit -m y`)"', ['/x']],
+    // Backticks inside backticks are written with a backslash, and run like any other.
+    ['echo `echo \\`cd /x; git commit -m y\\``', ['/x']],
+    ['echo "`echo \\`cd /x; git commit -m y\\``"', ['/x']],
+    // A backslash that is text escapes nothing behind it: from single quotes, or doubled.
+    ["echo '\\'\"$(git -C /x commit -m y)\"", ['/x']],
+    ['echo \\\\"$(git -C /x commit -m y)"', ['/x']],
+    ['echo "\\\\$(git -C /x commit -m y)"', ['/x']],
   ]) {
     assert.deepEqual(await commitsOf(command), folders, command)
   }

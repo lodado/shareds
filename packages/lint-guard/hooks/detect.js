@@ -404,46 +404,63 @@ function shellWord(raw) {
     const piece = wordPiece(groups)
     word.text += piece.text
     live += piece.live
-    word.computed ||= /[$`]/.test(piece.live)
     word.quoted ||= groups.plain === undefined
     word.splits ||= groups.plain?.includes('&>') === true
   }
+  // Behind a backslash, `$` and a backtick are text.
+  word.computed = /[$`]/.test(live.replace(/\\./gs, ''))
   word.runs = substitutions(live)
   return word
 }
 
-const withoutExpansion = (text) => text.replace(/[$`]/g, '')
+// Without what the shell expands, and without the backslash that would shield the character
+// behind it.
+const withoutExpansion = (text) => text.replace(/[$`\\]/g, '')
 
-// One piece of a word: its text as the shell passes it on, and its `live` text, where every `$`
-// and backtick left is one the shell expands. Single quotes and a backslash keep them literal.
+// One piece of a word: its text as the shell passes it on, and its `live` text, where the shell
+// expands every `$` and backtick that no backslash stands before. Single quotes and a backslash
+// outside quotes make text of everything. Double quotes and backticks keep their backslashes: the
+// shell that reads them decides what each one shields.
 function wordPiece({ single, double, ticked, escaped, plain }) {
   if (single !== undefined) return { text: single, live: withoutExpansion(single) }
-  if (double !== undefined) return { text: double.replace(/\\(.)/gs, '$1'), live: double.replace(/\\[\\$`]/g, '') }
+  if (double !== undefined) return { text: double.replace(/\\(.)/gs, '$1'), live: double }
   if (ticked !== undefined) return { text: TICK + ticked + TICK, live: TICK + ticked + TICK }
   // A backslash before a line break joins the two lines.
   if (escaped !== undefined) return { text: escaped === '\n' ? '' : escaped, live: withoutExpansion(escaped) }
   return { text: plain, live: plain }
 }
 
+// What the shell runs for the text between two backticks: it drops a backslash before `\`, `$` or a
+// backtick first, which is how backticks are written inside backticks.
+const betweenTicks = (body) => body.replace(/\\([\\$`])/g, '$1')
+
 // The commands a live text runs when the shell expands it: what stands in `$(...)` and between
 // backticks. Whichever opens first holds everything up to its end, a substitution inside it too:
-// that one is found when the outer one is walked.
+// that one is found when the outer one is walked. A character behind a backslash opens nothing.
 function substitutions(live) {
   const bodies = []
-  const opening = /\$\(|`/g
+  const opening = /\\.|\$\(|`/gs
   for (let match = opening.exec(live); match !== null; match = opening.exec(live)) {
-    const from = opening.lastIndex
-    const end = match[0] === TICK ? closingTick(live, from) : readParts(live, from, true).end
-    bodies.push(live.slice(from, end))
-    opening.lastIndex = end + 1
+    if (!match[0].startsWith('\\')) {
+      const from = opening.lastIndex
+      const ticked = match[0] === TICK
+      const end = ticked ? closingTick(live, from) : readParts(live, from, true).end
+      bodies.push(ticked ? betweenTicks(live.slice(from, end)) : live.slice(from, end))
+      opening.lastIndex = end + 1
+    }
   }
   return bodies
 }
 
-// Where the backtick opened before `from` closes, or the end of the text.
+// Where the backtick opened before `from` closes, or the end of the text. One behind a backslash
+// closes nothing.
 function closingTick(text, from) {
-  const at = text.indexOf(TICK, from)
-  return at < 0 ? text.length : at
+  const closing = /\\.|`/gs
+  closing.lastIndex = from
+  for (let match = closing.exec(text); match !== null; match = closing.exec(text)) {
+    if (match[0] === TICK) return match.index
+  }
+  return text.length
 }
 
 const WRAPPERS = new Set(['env', 'command', 'time', 'sudo', 'nice', 'nohup', 'exec', 'builtin'])
