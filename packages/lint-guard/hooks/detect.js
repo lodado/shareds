@@ -260,66 +260,89 @@ const CONTINUES = new Set(['&&', '||', '|', '|&'])
 //   The lines of a here-document are text too, kept with the command they are handed to.
 // - A word that holds `$` or a backtick is `computed`: its value exists only when the command runs.
 function shellParts(command) {
-  const parts = []
-  // The separator since the last part, for the part that comes next.
-  let after = ''
-  const takeAfter = () => {
-    const taken = after
-    after = ''
-    return taken
-  }
-  let simple = null
-  const current = () => (simple ??= { words: [], here: [], after: takeAfter() })
-  const endCommand = (end) => {
-    if (simple !== null) parts.push({ ...simple, end })
-    simple = null
-  }
-  // Open brackets, and the here-documents whose lines start after the next line break.
-  let depth = 0
-  let opened = []
+  // What the reading holds between tokens:
+  // - `simple`: the command being read, or null between two commands.
+  // - `after`: the separator since the last part, for the part that comes next.
+  // - `depth`: how many brackets are open. `open`: a word left `${` or `$[` open.
+  // - `opened`: the here-documents whose lines start after the next line break.
+  const reading = { parts: [], simple: null, after: '', depth: 0, open: false, opened: [] }
   const token = new RegExp(SHELL_TOKEN, 'gs')
   for (let match = token.exec(command); match !== null; match = token.exec(command)) {
     const { word, here, bracket, separator } = match.groups
-    if (word !== undefined && !JOINS_LINES.test(word)) current().words.push(shellWord(word))
-    if (here !== undefined) {
-      const document = hereDocument(here, depth > 0)
-      current().here.push(document)
-      opened.push(document)
-    }
-    if (bracket !== undefined) {
-      endCommand('')
-      parts.push({ bracket, after: takeAfter() })
-      depth = Math.max(0, depth + (bracket === '(' ? 1 : -1))
-    }
-    if (separator !== undefined) {
-      endCommand(separator)
-      if (separator !== '\n' || !CONTINUES.has(after)) after = separator
-    }
-    if (separator === '\n') {
-      token.lastIndex = readHereDocuments(command, token.lastIndex, opened)
-      opened = []
-    }
+    if (word !== undefined) addWord(reading, word)
+    if (here !== undefined) openHereDocument(reading, here)
+    if (bracket !== undefined) addBracket(reading, bracket)
+    if (separator !== undefined) endCommand(reading, separator)
+    if (separator === '\n') token.lastIndex = readHereDocuments(command, token.lastIndex, reading)
   }
-  endCommand('')
-  return parts
+  endCommand(reading, '')
+  return reading.parts
+}
+
+// The command being read. It starts with its first word or here-document and takes the separator
+// in front of it.
+function commandBeingRead(reading) {
+  reading.simple ??= { words: [], here: [], after: takeAfter(reading) }
+  return reading.simple
+}
+
+function takeAfter(reading) {
+  const { after } = reading
+  reading.after = ''
+  return after
+}
+
+const count = (text, piece) => text.split(piece).length - 1
+// More `${` than `}`, or `$[` than `]`: the expansion goes on past this word, and what is read next
+// is still inside it.
+const leavesOpen = (raw) => count(raw, '${') > count(raw, '}') || count(raw, '$[') > count(raw, ']')
+
+function addWord(reading, raw) {
+  if (JOINS_LINES.test(raw)) return
+  commandBeingRead(reading).words.push(shellWord(raw))
+  reading.open ||= leavesOpen(raw)
+}
+
+// `doubtful`: the shell may not take this `<<` for a here-document. Inside brackets it may be a
+// shift (`$((1 << 2))`), and inside an open `${` or `$[` it is text (`${x:-a<<b}`).
+function openHereDocument(reading, opening) {
+  const document = hereDocument(opening, reading.depth > 0 || reading.open)
+  commandBeingRead(reading).here.push(document)
+  reading.opened.push(document)
+}
+
+function addBracket(reading, bracket) {
+  endCommand(reading, '')
+  reading.parts.push({ bracket, after: takeAfter(reading) })
+  reading.depth = Math.max(0, reading.depth + (bracket === '(' ? 1 : -1))
+}
+
+// Ends the command being read, if there is one, with the separator behind it. '' is a bracket or
+// the end of the text, and separates nothing.
+function endCommand(reading, end) {
+  if (reading.simple !== null) reading.parts.push({ ...reading.simple, end })
+  reading.simple = null
+  const continues = end === '\n' && CONTINUES.has(reading.after)
+  if (end !== '' && !continues) reading.after = end
 }
 
 // Reads the lines of each opened here-document, the first from `from`, and gives the place after
 // the last one.
-function readHereDocuments(command, from, opened) {
+function readHereDocuments(command, from, reading) {
   let next = from
-  for (const document of opened) {
+  for (const document of reading.opened) {
     const lines = hereDocumentLines(command, next, document)
     document.text = lines.text
     next = lines.next
   }
+  reading.opened = []
   return next
 }
 
 // The here-document a `<<` opens, from the text behind it: `-` when its lines may start with tabs,
-// then the word that ends it. `nested`: it opens inside brackets, where `<<` may be a shift.
-function hereDocument(opening, nested) {
-  return { ends: shellWord(opening.replace(/^-?[ \t]*/, '')).text, tabs: opening.startsWith('-'), nested, text: '' }
+// then the word that ends it.
+function hereDocument(opening, doubtful) {
+  return { ends: shellWord(opening.replace(/^-?[ \t]*/, '')).text, tabs: opening.startsWith('-'), doubtful, text: '' }
 }
 
 // The lines of a here-document that start at `from`, and the place after the line that ends it.
@@ -339,15 +362,19 @@ function hereDocumentLines(command, from, { ends, tabs }) {
   return { text: command.slice(from), next: command.length }
 }
 
-// A word as the shell passes it on, quotes and backslashes resolved. `quoted`: it holds a quote or
-// a backslash, so the shell takes it as text and never as a reserved word.
+// A word as the shell passes it on, quotes and backslashes resolved.
+// - `quoted`: it holds a quote or a backslash, so the shell takes it as text and never as a
+//   reserved word.
+// - `splits`: it holds `&>` outside quotes. bash and zsh send both outputs to a file with it; `sh`
+//   reads `&`, then `>`, and sends the list before it to the background.
 function shellWord(raw) {
-  const word = { text: '', computed: false, quoted: false }
+  const word = { text: '', computed: false, quoted: false, splits: false }
   for (const { groups } of raw.matchAll(WORD_PIECE)) {
     // Single quotes and a backslash keep `$` literal; everything else lets the shell expand it.
     const expandable = groups.double ?? groups.plain
     if (expandable !== undefined) word.computed ||= /[$`]/.test(expandable)
     word.quoted ||= groups.plain === undefined
+    word.splits ||= groups.plain?.includes('&>') === true
     word.text += pieceText(groups)
   }
   return word
@@ -405,8 +432,28 @@ function takesValue(option, value) {
   return !value.text.startsWith('-') && value.text !== 'commit'
 }
 
-// `--git-dir` and `--work-tree` point git at a repository the shell does not stand in.
-const POINTS_GIT_ELSEWHERE = /^--(?:git-dir|work-tree)(?:=|$)/
+const SETTING_OPTIONS = new Set(['-c', '--config-env'])
+const INLINE_SETTING = '--config-env='
+
+// The name of the setting a git option passes (`-c name=value`, `--config-env name=VAR`,
+// `--config-env=name=VAR`), or undefined for any other option.
+function settingName(option, value) {
+  const inline = option.startsWith(INLINE_SETTING) ? option.slice(INLINE_SETTING.length) : undefined
+  const setting = inline ?? (SETTING_OPTIONS.has(option) ? value?.text : undefined)
+  return setting?.split('=')[0]
+}
+
+// Settings that say where the repository is, or name a file that may say so. git reads a setting's
+// name in any letter case.
+const PLACES_REPOSITORY = /^(?:core\.(?:worktree|bare)|include(?:if\..*)?\.path)$/is
+
+// Whether a git option points git at a repository the shell does not stand in: `--git-dir`,
+// `--work-tree`, or a setting that does. A setting whose name is computed may be one of them.
+function pointsGitElsewhere(option, value) {
+  if (/^--(?:git-dir|work-tree)(?:=|$)/.test(option)) return true
+  const name = settingName(option, value)
+  return name !== undefined && (PLACES_REPOSITORY.test(name) || /[$`]/.test(name))
+}
 
 // The folder `git <options> commit` runs in, or undefined when the words are another git command.
 function gitCommitFolder(words, current) {
@@ -417,7 +464,7 @@ function gitCommitFolder(words, current) {
     const { text } = words[at]
     const value = words[at + 1]
     if (text === '-C') folder = value ? moved(folder, value) : UNKNOWN
-    elsewhere ||= POINTS_GIT_ELSEWHERE.test(text)
+    elsewhere ||= pointsGitElsewhere(text, value)
     if (takesValue(text, value)) at += 1
   }
   if (words[at]?.text !== 'commit') return undefined
@@ -442,19 +489,29 @@ function afterCommand(words, current) {
   return { folder: current, commits: script === undefined ? [] : commitsIn(script, current) }
 }
 
-// A move at the start of a line or behind a separator.
-const READS_AS_MOVE = /(?:^|[;&|(\n])[ \t]*(?:cd|pushd|popd)\b/
+// A variable that says where git finds the repository, its index or its objects, or that passes
+// settings, which can say the same. In front of a command, or behind `env` or `export`, git runs
+// somewhere the shell never moved to.
+const MOVES_GIT = /^GIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|CONFIG\w*)=/
+const movesGit = (part) => part.words?.some((word) => MOVES_GIT.test(word.text)) ?? false
+
+// Whether lines, read as commands, move the shell or point git at another repository. The same walk
+// reads them, so a move behind a reserved word, a wrapper or quotes counts. A function or a `case`
+// in them does not: most here-documents are code or prose, and those are text there.
+function readAsMove(text) {
+  return walkThrough(text, null).walk.folder !== null || shellParts(text).some(movesGit)
+}
 
 // What the here-documents of a command may hide. Their lines are text for the command, unless the
 // command runs them (`bash <<EOF`, `cat <<EOF | sh`) or the shell does not take `<<` for a
-// here-document at all (`$((1 << 2))`, `${x:-a<<b}`): then they are commands the walk skipped.
+// here-document at all: then they are commands the walk skipped.
 // - `commits`: lines that read as a commit may run, in a folder the walk cannot see.
 // - `follows`: false when the walk no longer knows where the shell stands: the lines read as a
-//   move, or `<<` stands inside brackets, where it may be a shift.
+//   move, or the here-document is a doubtful one.
 function hiddenInHereDocuments(here) {
   return {
     commits: here.some((document) => isGitCommit(document.text)) ? [UNKNOWN] : [],
-    follows: !here.some((document) => document.nested || READS_AS_MOVE.test(document.text)),
+    follows: !here.some((document) => document.doubtful || readAsMove(document.text)),
   }
 }
 
@@ -483,10 +540,6 @@ const NOT_FOLLOWED = new Set(['case', 'function'])
 // A reserved word is one only as written: quoted, it is a command name.
 const reservedWord = (word) => (word === undefined || word.quoted ? undefined : word.text)
 
-// `GIT_DIR=...` or `GIT_WORK_TREE=...`, in front of a command or behind `env` or `export`: git runs
-// in a repository the shell never moved to.
-const MOVES_GIT = /^GIT_(?:DIR|WORK_TREE)=/
-
 // The command behind the reserved words in front of it (`then git commit`, `{ cd dir`), with the
 // branches and loops those words open, and whether the walk still follows the shell after it.
 function behindReservedWords(words) {
@@ -496,22 +549,43 @@ function behindReservedWords(words) {
     opens += RESERVED.get(name)
     rest = HOLDS_WORDS.has(name) ? [] : withoutPrefix(rest.slice(1))
   }
-  const follows = !NOT_FOLLOWED.has(rest[0]?.text) && !words.some((word) => MOVES_GIT.test(word.text))
-  return { rest, opens, follows }
+  return { rest, opens, follows: !NOT_FOLLOWED.has(rest[0]?.text) }
 }
 
 // A list that ends (`;`, a line break, `&`) or goes on with `||` or a pipe: what stood behind `&&`
 // before it may not have run.
 const endsChain = (separator) => separator !== '' && separator !== '&&'
 const PIPES = new Set(['|', '|&'])
+// Behind one of these a new list starts.
+const STARTS_LIST = new Set([';', '\n', '&'])
 
 // Whether the move a command makes is where the shell stands afterwards. Not behind `||`, where it
-// runs only if the command before it failed, and not in a pipeline or behind `&`, which run it in a
-// shell of their own.
-const moveHolds = ({ after, end }) => after !== '||' && !PIPES.has(after) && !PIPES.has(end) && end !== '&'
+// runs only if the command before it failed, and not in a pipeline, which runs it in a shell of its
+// own.
+const moveHolds = ({ after, end }) => after !== '||' && !PIPES.has(after) && !PIPES.has(end)
+
+// A list sent to the background ran in a shell of its own, and every move in it ended there. The
+// walk does not go back to where the list started: it says the folder is unknown.
+const afterBackground = (walk) => (walk.folder === walk.listStart ? walk : { ...walk, folder: UNKNOWN })
+
+// What the separator in front of a part says about the walk so far.
+// - Behind `&`, the list before it went to the background.
+// - Once a chain ends, a move behind `&&` in it may not have happened.
+// - A new list starts where the shell stands.
+function behindSeparator(walk, after) {
+  const { folder } = after === '&' ? afterBackground(walk) : walk
+  const lost = walk.tentative && endsChain(after)
+  const stands = lost ? UNKNOWN : folder
+  return {
+    ...walk,
+    folder: stands,
+    tentative: walk.tentative && !lost,
+    listStart: STARTS_LIST.has(after) ? stands : walk.listStart,
+  }
+}
 
 // The walk after one simple command, and the folders of the commits the command makes. The walk:
-// - `folder`: where the shell stands.
+// - `folder`: where the shell stands. `listStart`: where it stood when the list it reads began.
 // - `branches`: how many `if`, `while` and `for` are open. A command inside one may run, or not, or
 //   more than once, so a move there leaves the folder unknown.
 // - `followed`: false once the text no longer tells where the shell stands.
@@ -520,30 +594,35 @@ const moveHolds = ({ after, end }) => after !== '||' && !PIPES.has(after) && !PI
 function afterPart(part, walk) {
   const { rest, opens, follows } = behindReservedWords(part.words)
   const branches = Math.max(0, walk.branches + opens)
-  const followed = walk.followed && follows
+  const followed = walk.followed && follows && !movesGit(part)
   const step = afterCommand(rest, walk.folder)
   const hidden = hiddenInHereDocuments(part.here)
   const commits = [...step.commits, ...hidden.commits].map((commit) => (followed ? commit : UNKNOWN))
-  const next = { ...walk, branches, followed: followed && hidden.follows }
-  if (step.folder === walk.folder) return { commits, walk: next }
-  const holds = branches === 0 && moveHolds(part)
-  const tentative = walk.tentative || (holds && part.after === '&&')
-  return { commits, walk: { ...next, folder: holds ? step.folder : UNKNOWN, tentative } }
+  const stays = { ...walk, branches, followed: followed && hidden.follows }
+  const next = step.folder === walk.folder ? stays : afterMove(stays, step.folder, part)
+  // `sh` reads `&>` as `&`, then `>`: the list up to here may have gone to the background.
+  return { commits, walk: part.words.some((word) => word.splits) ? afterBackground(next) : next }
 }
 
-// Where each commit in `command` runs, read from `start`: null (the session folder), a folder as
-// written, or UNKNOWN.
-function commitsIn(command, start) {
+// The walk after a command that moves the shell to `folder`.
+function afterMove(walk, folder, part) {
+  const holds = walk.branches === 0 && moveHolds(part)
+  return { ...walk, folder: holds ? folder : UNKNOWN, tentative: walk.tentative || (holds && part.after === '&&') }
+}
+
+// The commits of `command` and the walk after its last part, read from `start`. A folder is null
+// (the session folder), a folder as written, or UNKNOWN.
+function walkThrough(command, start) {
   const commits = []
-  // The folder outside each open subshell: a subshell's moves end with it.
+  // The walk outside each open subshell: a subshell's moves end with it.
   const outside = []
-  let walk = { folder: start, branches: 0, followed: true, tentative: false }
+  let walk = { folder: start, listStart: start, branches: 0, followed: true, tentative: false }
   let before
   for (const part of shellParts(command)) {
-    if (walk.tentative && endsChain(part.after)) walk = { ...walk, folder: UNKNOWN, tentative: false }
+    walk = behindSeparator(walk, part.after)
     if (part.bracket === '(') {
-      outside.push({ folder: walk.folder, tentative: walk.tentative })
-      walk = { ...walk, tentative: false }
+      outside.push({ folder: walk.folder, listStart: walk.listStart, tentative: walk.tentative })
+      walk = { ...walk, listStart: walk.folder, tentative: false }
     } else if (part.bracket === ')') {
       // `name()` writes a function.
       walk = { ...walk, ...outside.pop(), followed: walk.followed && before?.bracket !== '(' }
@@ -554,7 +633,12 @@ function commitsIn(command, start) {
     }
     before = part
   }
-  return commits
+  return { commits, walk }
+}
+
+// Where each commit in `command` runs, read from `start`.
+function commitsIn(command, start) {
+  return walkThrough(command, start).commits
 }
 
 // Where the commits of `command` run.

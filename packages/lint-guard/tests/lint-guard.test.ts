@@ -260,6 +260,10 @@ test('[R5] a commit whose folder is only known once it runs is denied before any
     'false && cd /other/repo; git commit -m "feat: x"',
     'if cd /other/repo; then git commit -m "feat: x"; fi',
     "bash <<'EOF'\ncd /other/repo && git commit -m x\nEOF",
+    // git commits from another index than the one the guard would read.
+    'GIT_INDEX_FILE=/tmp/index git commit -m "feat: x"',
+    // `sh` sends this move to the background.
+    'cd /other/repo &>/dev/null && git commit -m "feat: x"',
   ]) {
     const result = await $.tool.call({ tool: 'Bash', command })
     expect(result.deny).toContain('cannot tell which folder this commit runs in')

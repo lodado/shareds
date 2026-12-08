@@ -40,7 +40,7 @@ const bypassMessage = (id) =>
 const UNKNOWN_FOLDER_MESSAGE = [
   'lint-guard: cannot tell which folder this commit runs in, so its diff cannot be read before it.',
   'Write the folder as plain text, in a command of its own: `git -C <path> commit ...` or `cd <path> && git commit ...`.',
-  'What hides the folder: a variable or a substitution, `cd -`, `popd`, `~` with no home folder, a move that may not run (inside `if` or a loop, behind `||`, behind `&&` once its chain has ended, in a pipeline), `case`, a function, `GIT_DIR` or `--git-dir`, and a here-document whose lines read as a move or a commit (pass a commit message with `-m`).',
+  'What hides the folder: a variable or a substitution, `cd -`, `popd`, `~` with no home folder, a move that may not run (inside `if` or a loop, behind `||`, behind `&&` once its chain has ended, in a pipeline, in a list sent to the background with `&` or written with `&>`), `case`, a function, anything that points git elsewhere (`GIT_DIR`, `GIT_INDEX_FILE`, `--git-dir`, `-c core.worktree`), and a here-document whose lines read as a move or a commit (pass a commit message with `-m`).',
 ].join('\n')
 
 // The evasions a diff adds, with the folder they are in when the command names one: the session

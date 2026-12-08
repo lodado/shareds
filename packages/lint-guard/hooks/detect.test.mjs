@@ -394,6 +394,8 @@ test('[R5] commitFolders does not read a comment or a here-document as commands'
     ['cat <<- EOF\n\tdeploy /srv/app\n\tEOF\ngit commit -m x', [SESSION]],
     // Handed to one command of a pipeline, the lines are still its text.
     ["cat <<'EOF' | git commit -F -\nfeat: x\nEOF", [SESSION]],
+    // Code in the lines is text: a function written there moves nothing.
+    ["cat > a.js <<'EOF'\nfunction main() { return cd }\nmain()\nEOF\ngit add a.js && git commit -m x", [SESSION]],
     // A quoted pull request body that starts a line with the words is no commit in any folder.
     ['gh pr create --body "$(cat <<\'EOF\'\ngit commit now names its folder\nEOF\n)"', []],
   ]) {
@@ -420,6 +422,16 @@ test('[R5] commitFolders does not guess past a here-document it cannot follow', 
     // Inside brackets `<<` may be a shift, and what looked like its lines are commands.
     ['echo $((1<<2))\nexport X=1\n2\ngit commit -m x', [UNKNOWN]],
     ['echo $((1<<2))\ncd /b\n2\ngit commit -m x', [UNKNOWN]],
+    // Behind an open `${` or `$[` the shell reads `<<` as text, whatever the lines say.
+    [`echo \${x:-a <<b}\nrun-something\nb}\ngit commit -m x`, [UNKNOWN]],
+    [`echo \${x:-a; b <<c}\nrun-something\nc}\ngit commit -m x`, [UNKNOWN]],
+    ['echo $[1<<2]\nrun-something\n2]\ngit commit -m x', [UNKNOWN]],
+    // The lines are read the way a command is: a move behind a reserved word, a wrapper or quotes
+    // counts, and so does a variable that points git at another repository.
+    ['cat <<EOF\nthen cd /b\nEOF\ngit commit -m x', [UNKNOWN]],
+    ['cat <<EOF\ncommand cd /b\nEOF\ngit commit -m x', [UNKNOWN]],
+    ['cat <<EOF\n"cd" /b\nEOF\ngit commit -m x', [UNKNOWN]],
+    ['cat <<EOF\nexport GIT_DIR=/b/.git\nEOF\ngit commit -m x', [UNKNOWN]],
   ]) {
     assert.deepEqual(await commitsOf(command), folders, command)
   }
@@ -446,6 +458,16 @@ test('[R5] commitFolders does not trust a move that may not have run', async () 
     ['cd /a; cd /b & git commit -m x', [UNKNOWN]],
     // `cd dir || exit` leaves no doubt: the commit runs only after the move.
     ['cd /b || exit 1; git commit -m x', ['/b']],
+    // A list sent to the background runs in a shell of its own, with every move in it.
+    ['cd /a; cd /b && true & git commit -m x', [UNKNOWN]],
+    ['cd /b && (true) & git commit -m x', [UNKNOWN]],
+    ['git status & cd /b && git commit -m x', ['/b']],
+    // `sh` reads `&>` as `&` and `>`, so a list that holds one may have been sent there.
+    ['cd /b &>/dev/null && git commit -m x', [UNKNOWN]],
+    ["sh -c 'cd /a && true &>/dev/null; cd sub && git commit -m x'", [UNKNOWN]],
+    ['git add . &>/dev/null && cd /b && git commit -m x', ['/b']],
+    ['cd /b && git commit -m x &>/dev/null', ['/b']],
+    ['cd /b >/dev/null 2>&1 && git commit -m x', ['/b']],
   ]) {
     assert.deepEqual(await commitsOf(command), folders, command)
   }
@@ -470,8 +492,31 @@ test('[R5] commitFolders does not guess where git runs when it is told apart fro
     'GIT_DIR=/b/.git git commit -m x',
     'env GIT_WORK_TREE=/b git commit -m x',
     'export GIT_DIR=/b/.git; git commit -m x',
+    // Another index, object store or shared folder makes another commit than the one that was read.
+    'GIT_INDEX_FILE=/tmp/index git commit -m x',
+    'export GIT_COMMON_DIR=/b/.git; git commit -m x',
+    'GIT_OBJECT_DIRECTORY=/b/.git/objects git commit -m x',
+    // A setting does the same, passed as an option or through the environment.
+    'git -c core.worktree=/b commit -m x',
+    'git -c user.name=a -c CORE.WorkTree=/b commit -m x',
+    'git -c core.bare=false commit -m x',
+    'git -c include.path=/b/config commit -m x',
+    'git --config-env=core.worktree=WT commit -m x',
+    'git --config-env core.worktree=WT commit -m x',
+    'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0=/b git commit -m x',
+    // A setting whose name is computed may be one of them.
+    'git -c "$SETTING" commit -m x',
   ]) {
     assert.deepEqual(await commitsOf(command), [UNKNOWN], command)
+  }
+  // Settings and variables that leave the repository alone are followed.
+  for (const [command, folders] of [
+    ['git -c user.name=a -c user.email=b commit -m x', [SESSION]],
+    ['git -c commit.gpgsign=false -C /b commit -m x', ['/b']],
+    ['git -c "user.name=$NAME" commit -m x', [SESSION]],
+    ['GIT_AUTHOR_NAME=a GIT_COMMITTER_DATE=now git commit -m x', [SESSION]],
+  ]) {
+    assert.deepEqual(await commitsOf(command), folders, command)
   }
 })
 
