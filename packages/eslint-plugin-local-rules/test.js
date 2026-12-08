@@ -25,6 +25,19 @@ ruleTester.run('no-complex-ternary', rules['no-complex-ternary'], {
     // Nesting belongs to core no-nested-ternary; this rule judges only the condition.
     'const dir = a ? (b ? "x" : "y") : "z"',
     'const dir = a ? "x" : b ? "y" : "z"',
+    // One operator or one optional chain reads at a glance: 80% of what the wider rule reported
+    // in consumer code was one of these, and none of it was rewritten.
+    'const label = a && b ? "x" : "y"',
+    'const label = a ?? b ? "x" : "y"',
+    'const name = user?.name ? user.name : "anon"',
+    'const city = user?.address?.city ? "set" : "unset"',
+    'const any = items.some((item) => item.done && item.kept) ? "some" : "none"',
+    // A callback in the condition is an expression of its own: its operators are not the ternary's.
+    'const any = items.some((item) => item.a || item.b || item.c) ? "some" : "none"',
+    'const any = items.some(function (item) { return item.a?.b && item.c?.d }) ? "some" : "none"',
+    'const any = user?.items.some((item) => item.a || item.b) ? "some" : "none"',
+    // Operators in the branches are not the condition.
+    'const label = ready ? first ?? second ?? third : fallback?.label',
   ],
   invalid: [
     {
@@ -32,12 +45,25 @@ ruleTester.run('no-complex-ternary', rules['no-complex-ternary'], {
       errors: [{ messageId: 'complexTest' }],
     },
     {
-      code: 'const label = a && b ? "x" : "y"',
+      code: 'const label = a && b || c ? "x" : "y"',
       errors: [{ messageId: 'complexTest' }],
     },
     {
-      code: 'const name = user?.name ? user.name : "anon"',
+      code: 'const label = (a && b) === (c || d) ? "x" : "y"',
       errors: [{ messageId: 'complexTest' }],
+    },
+    {
+      code: 'const name = user?.name && user.active ? user.name : "anon"',
+      errors: [{ messageId: 'complexTest' }],
+    },
+    {
+      code: 'const same = left?.id === right?.id ? "same" : "other"',
+      errors: [{ messageId: 'complexTest' }],
+    },
+    // The operators around a callback still count; the ones inside it do not.
+    {
+      code: 'const any = list?.some((item) => item.a || item.b) && ready ? "some" : "none"',
+      errors: [{ messageId: 'complexTest', data: { count: 2 } }],
     },
   ],
 })

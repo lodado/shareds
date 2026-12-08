@@ -1113,7 +1113,7 @@ async function main() {
   }
   process.stdout.write(`${JSON.stringify(result)}\n`)
   if (command === 'replay')
-    process.exitCode = result.certification?.status === 'proven' || result.certification?.status === 'not-run' ? 0 : 1
+    process.exitCode = ['proven', 'not-run'].includes(result.certification?.status) ? 0 : 1
 }
 
 runCli(import.meta, main, { CliError, fallback: 'PROJECTION_FAILED' })

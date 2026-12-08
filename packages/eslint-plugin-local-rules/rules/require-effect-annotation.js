@@ -24,7 +24,7 @@ module.exports = {
     docs: {
       description: 'require a comment describing the external system, reason and cleanup of an effect',
       category: 'Best Practices',
-      recommended: 'warn',
+      recommended: 'error',
     },
     schema: [],
     messages: {

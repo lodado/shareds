@@ -1,7 +1,5 @@
 const sonarjs = require('eslint-plugin-sonarjs')
-const { CODE_FILES } = require('./code-files')
-
-const TEST_FILES = ['**/*.{test,spec,e2e}.?([cm])[jt]s?(x)', '**/{e2e,playwright}/**/*.?([cm])[jt]s?(x)']
+const { CODE_FILES, TEST_FILES } = require('./code-files')
 
 /**
  * General code-quality preset (flat): SonarJS recommended plus AI-output reliability checks.
@@ -44,6 +42,15 @@ module.exports = [
       'sonarjs/no-empty-alternatives': 'off', // base: regexp/no-empty-alternative, raised to error below
       'regexp/no-empty-alternative': 'error',
       'sonarjs/no-unused-function-argument': 'off', // base: unused-imports/no-unused-vars
+      'sonarjs/unused-import': 'off', // base: unused-imports/no-unused-imports
+      // A binding nothing reads is base's unused-imports/no-unused-vars, and sonarjs/no-dead-store
+      // reported it again. Core no-useless-assignment leaves unread bindings alone and reports
+      // only a value replaced before it is read, so it owns dead stores.
+      'sonarjs/no-dead-store': 'off',
+      'no-useless-assignment': 'error',
+      // strict-types: ts/no-unnecessary-condition reports a comparison the types rule out; tsc
+      // rejects the rest. The rule needs type information, so it is silent without strict-types.
+      'sonarjs/different-types-comparison': 'off',
       'sonarjs/no-exclusive-tests': 'off', // base: test/no-only-tests
       'sonarjs/no-duplicate-test-title': 'off', // base: test/no-identical-title
       'sonarjs/no-hook-setter-in-body': 'off', // react: react-hooks/set-state-in-render

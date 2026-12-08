@@ -20,7 +20,7 @@
       "entry": ["hooks/register.js", "**/*.test.{js,mjs,ts}"]
     },
     ".": {
-      "entry": [".claude/hooks/*.mjs"]
+      "entry": [".claude/hooks/*.mjs", "tools/*.mjs"]
     }
   }
 }

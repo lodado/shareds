@@ -5,7 +5,17 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { diagnosticsInRanges, eslintArgs, eslintUnavailable, formatDiagnostics, rejectsWarnIgnored, writtenRanges } from './lint.js'
+import {
+  causeKey,
+  diagnosticsInRanges,
+  eslintArgs,
+  eslintUnavailable,
+  failureReason,
+  formatDiagnostics,
+  rejectsWarnIgnored,
+  triage,
+  writtenRanges,
+} from './lint.js'
 
 const FILE = ['a', 'b', 'c', 'd', 'e'].join('\n')
 
@@ -106,4 +116,105 @@ test('eslintArgs starts ESLint in the nearest folder with a flat config, as a pa
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }
+})
+
+const UNRESOLVED = [
+  { ruleId: 'ts/no-unsafe-call', severity: 2, message: 'Unsafe call of a type that could not be resolved.', line: 1, column: 1 },
+  { ruleId: '@typescript-eslint/no-unsafe-assignment', severity: 2, message: 'Unsafe assignment of an error typed value.', line: 2, column: 1 },
+  { ruleId: 'ts/no-unsafe-member-access', severity: 2, message: 'Unsafe member access .map on a type that cannot be resolved.', line: 3, column: 1 },
+  { ruleId: 'ts/no-unsafe-return', severity: 2, message: 'Unsafe return of a value of type error.', line: 4, column: 1 },
+  { ruleId: 'ts/no-unsafe-argument', severity: 2, message: 'Unsafe argument of type error typed assigned to a parameter of type `string`.', line: 5, column: 1 },
+]
+const REAL_ANY = { ruleId: 'ts/no-unsafe-call', severity: 2, message: 'Unsafe call of an `any` typed value.', line: 6, column: 1 }
+const PLAIN = { ruleId: 'eqeqeq', severity: 2, message: 'Expected ===', line: 7, column: 3 }
+const FIXABLE = { ruleId: 'perfectionist/sort-imports', severity: 2, message: 'Expected "a" before "b"', line: 8, column: 1, fix: { range: [0, 1], text: '' } }
+const NO_TSCONFIG = {
+  ruleId: null,
+  fatal: true,
+  severity: 2,
+  message: "Parsing error: project was set to `true` but couldn't find any tsconfig.json relative to '/r/src/a.ts' within '/r/src'.",
+  line: 1,
+  column: 1,
+}
+const SYNTAX = { ruleId: null, fatal: true, severity: 2, message: "Parsing error: ')' expected.", line: 9, column: 4 }
+
+test('[R1] triage holds back unsafe findings on a type that does not resolve yet, and keeps a real any', () => {
+  const sorted = triage([...UNRESOLVED, REAL_ANY, PLAIN])
+  assert.deepEqual(sorted.pending, UNRESOLVED)
+  assert.deepEqual(sorted.shown, [REAL_ANY, PLAIN])
+})
+
+test('[R2] triage sets auto-fixable findings aside', () => {
+  const sorted = triage([PLAIN, FIXABLE])
+  assert.deepEqual(sorted.fixable, [FIXABLE])
+  assert.deepEqual(sorted.shown, [PLAIN])
+})
+
+test('[R3] triage tells a typed-lint setup error from a syntax error', () => {
+  const sorted = triage([NO_TSCONFIG, SYNTAX])
+  assert.deepEqual(sorted.setup, [NO_TSCONFIG])
+  assert.deepEqual(sorted.shown, [SYNTAX])
+})
+
+test('[R1][R2] formatDiagnostics lists what is shown and counts the rest in one line each', () => {
+  const text = formatDiagnostics('src/a.ts', [...UNRESOLVED, PLAIN, FIXABLE])
+  assert.match(text, /found 1 problem\(s\)/)
+  assert.match(text, /src\/a\.ts:7:3 error Expected === \(eqeqeq\)/)
+  assert.match(text, /1 more that `eslint --fix` repairs/)
+  assert.match(text, /5 more wait for types that do not resolve yet/)
+  assert.doesNotMatch(text, /could not be resolved|sort-imports/)
+})
+
+test('[R6] formatDiagnostics folds findings at one position into one row that names every rule', () => {
+  const at = { line: 9, column: 3 }
+  const text = formatDiagnostics('src/a.ts', [
+    { ...at, ruleId: 'no-unused-vars', severity: 1, message: "'x' is defined but never used." },
+    { ...at, ruleId: 'unused-imports/no-unused-imports', severity: 2, message: "'x' is defined but never used.", fix: { range: [0, 1], text: '' } },
+    { ...at, ruleId: 'sonarjs/unused-import', severity: 2, message: "Remove this unused import of 'x'." },
+    { ruleId: 'eqeqeq', severity: 2, message: 'Expected ===', line: 9, column: 8 },
+  ])
+  assert.match(text, /found 2 problem\(s\)/)
+  assert.match(text, /src\/a\.ts:9:3 error 'x' is defined but never used\. \(no-unused-vars, unused-imports\/no-unused-imports, sonarjs\/unused-import\)/)
+  assert.match(text, /src\/a\.ts:9:8 error Expected === \(eqeqeq\)/)
+  // The fix shares its position with a finding that needs a person, so it is in that row and not counted apart.
+  assert.doesNotMatch(text, /Remove this unused import|eslint --fix/)
+})
+
+test('[R1] formatDiagnostics says nothing when every finding waits for types', () => {
+  assert.equal(formatDiagnostics('src/a.ts', UNRESOLVED), null)
+  assert.equal(formatDiagnostics('src/a.ts', []), null)
+})
+
+test('[R2] formatDiagnostics names eslint --fix when every finding is auto-fixable', () => {
+  const text = formatDiagnostics('src/a.ts', [FIXABLE])
+  assert.match(text, /1 finding\(s\) on the lines you just wrote that `eslint --fix` repairs/)
+  assert.doesNotMatch(text, /sort-imports/)
+})
+
+test('[R3] failureReason quotes the line that names the failure, not a banner or an npm warning', () => {
+  const stderr = [
+    'npm warn Unknown project config "always-auth". This will stop working in the next major version of npm.',
+    '',
+    'Oops! Something went wrong! :(',
+    '',
+    'ESLint: 10.11.0',
+    '',
+    "TypeError: Cannot read properties of undefined (reading 'charAt')",
+    '    at Object.create (/r/node_modules/x/index.js:1:1)',
+  ].join('\n')
+  assert.equal(failureReason(stderr), "TypeError: Cannot read properties of undefined (reading 'charAt')")
+  assert.equal(failureReason('TypeError: boom'), 'TypeError: boom')
+  assert.equal(failureReason('  \n'), 'no output')
+})
+
+test('[R3] causeKey is the same for one failure in two files', () => {
+  assert.equal(
+    causeKey("couldn't find any tsconfig.json relative to '/r/src/a.ts' within '/r/src'."),
+    causeKey("couldn't find any tsconfig.json relative to '/r/lib/b12.ts' within '/r/lib'."),
+  )
+  assert.notEqual(causeKey('TypeError: boom'), causeKey('RangeError: boom'))
+})
+
+test('[R4] eslintUnavailable also recognises npx refusing to download ESLint', () => {
+  assert.equal(eslintUnavailable('npm error npx canceled due to missing packages and no YES option: ["eslint@10.11.0"]'), true)
 })

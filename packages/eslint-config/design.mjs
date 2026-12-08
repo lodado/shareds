@@ -2,12 +2,13 @@
  * Design-system preset (flat) - opt-in. `@deslint/eslint-plugin` judges the axis the other
  * presets leave alone: whether generated markup drifts from the design system (arbitrary
  * colors, spacing, radii, z-index), whether it covers dark mode, breakpoints, touch targets
- * and reduced motion, and whether placeholder, mock or server-only code reached the client.
+ * and reduced motion, and whether placeholder or mock code shipped as product code.
  *
  * Rules are listed one by one rather than spreading the plugin's recommended config, so a
  * plugin release cannot switch a new rule on. A deslint rule that restates something another
  * preset already judges stays off - one defect reports once; `DEFERRED` names the owner.
- * The plugin is an optional peer.
+ * The plugin's security rules live in the `security` preset, so a repo can take either axis
+ * alone. The plugin is an optional peer.
  *
  * The token rules read Tailwind classes, so they are worth turning on only for a repo
  * whose theme actually defines the scale the arbitrary value is escaping.
@@ -46,6 +47,18 @@ export const DEFERRED = {
   'no-weak-crypto': 'sonarjs/weak-ssl',
   'secure-cookies': 'sonarjs/insecure-cookie',
   'no-prod-console': 'no-console',
+  'no-leaked-env-on-client': 'security',
+  'no-server-only-in-client': 'security',
+  'no-leaked-stack-trace': 'security',
+  'no-disabled-tls': 'security',
+  'no-unsafe-mass-assignment': 'security',
+  'no-shell-injection': 'security',
+  'no-path-traversal': 'security',
+  'no-ssrf': 'security',
+  'safe-redirect': 'security',
+  'require-jwt-expiry': 'security',
+  'no-unvalidated-input': 'security',
+  'no-hardcoded-localhost': 'security',
 }
 
 const rules = {
@@ -57,23 +70,9 @@ const rules = {
   'no-arbitrary-zindex': 'error',
   'no-magic-numbers-layout': 'error',
 
-  // Placeholder, mock and server-only code must not ship as product code.
+  // Placeholder and mock code must not ship as product code.
   'no-placeholder-code': 'error',
   'no-mock-data-in-prod': 'error',
-  'no-leaked-env-on-client': 'error',
-  'no-server-only-in-client': 'error',
-  'no-leaked-stack-trace': 'error',
-
-  // Security checks no other preset makes.
-  'no-disabled-tls': 'error',
-  'no-unsafe-mass-assignment': 'error',
-  'no-shell-injection': 'error',
-  'no-path-traversal': 'error',
-  'no-ssrf': 'error',
-  'safe-redirect': 'warn',
-  'require-jwt-expiry': 'warn',
-  'no-unvalidated-input': 'warn',
-  'no-hardcoded-localhost': 'warn',
 
   // Accessibility checks jsx-a11y does not make.
   'viewport-meta': 'error',

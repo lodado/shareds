@@ -31,7 +31,8 @@
   "scripts": {
     "prepare": "husky install",
     "lint": "turbo run lint",
-    "test": "node --test .claude/hooks/*.test.mjs && turbo run test",
+    "test": "node --test .claude/hooks/*.test.mjs tools/*.test.mjs && turbo run test",
+    "check:installs": "node tools/plugin-installs.mjs",
     "format": "prettier --write \"**/*.{js,json,md}\"",
     "release": "changeset version",
     "release:publish": "changeset publish",
