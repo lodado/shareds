@@ -549,7 +549,7 @@ of its line; a lint directive, `// TODO` or `// wip` is not a reason.
 | `no-swallowed-rejection`           | error    | `.catch(() => {})`, a log-only rejection handler, or `() => null` whose result nobody reads                                                      |
 | `no-nondeterministic-render`       | error    | `new Date()`, `crypto.randomUUID()` (a random key) or `toLocaleString()` with no locale while rendering a component or hook                      |
 | `require-effect-annotation`        | error    | `useEffect` with no comment naming the external system, reason and cleanup                                                                       |
-| `no-complex-ternary`               | error    | a ternary whose condition combines two or more logical operators or optional chains; nesting is base `no-nested-ternary`                         |
+| `no-complex-ternary`               | error    | a ternary whose condition combines two or more logical operators or optional chains outside a callback; nesting is base `no-nested-ternary`      |
 | `require-discriminated-state`      | warn     | a `status` literal union sitting next to optional siblings instead of one member per state                                                       |
 | `no-boolean-state-flags`           | warn     | parallel `isLoading` / `isError` flags for one flow, or two boolean `useState`s that one function sets together                                  |
 | `no-action-in-state`               | warn     | an action (`retry`, `reset`) stored inside a state union member or state value instead of beside it                                              |

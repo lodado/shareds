@@ -1,9 +1,12 @@
 const SKIPPED_KEYS = new Set(['parent', 'loc', 'range', 'start', 'end'])
 const COUNTED = new Set(['LogicalExpression', 'ChainExpression'])
+// A callback in the condition (`items.some((item) => item.a || item.b)`) is an expression of its
+// own, read where it is written: its operators are not the ternary's.
+const OWN_EXPRESSION = new Set(['ArrowFunctionExpression', 'FunctionExpression'])
 // One operator or one optional chain (`a && b ? x : y`, `user?.name ? x : y`) reads at a glance.
 const LIMIT = 2
 
-/** Counts the logical operators and optional chains in an expression subtree. */
+/** Counts the logical operators and optional chains in an expression subtree, callbacks left out. */
 function operatorCount(node) {
   if (node === null || typeof node !== 'object') {
     return 0
@@ -13,7 +16,7 @@ function operatorCount(node) {
     return node.reduce((sum, item) => sum + operatorCount(item), 0)
   }
 
-  if (typeof node.type !== 'string') {
+  if (typeof node.type !== 'string' || OWN_EXPRESSION.has(node.type)) {
     return 0
   }
 

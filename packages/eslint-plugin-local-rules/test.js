@@ -32,6 +32,10 @@ ruleTester.run('no-complex-ternary', rules['no-complex-ternary'], {
     'const name = user?.name ? user.name : "anon"',
     'const city = user?.address?.city ? "set" : "unset"',
     'const any = items.some((item) => item.done && item.kept) ? "some" : "none"',
+    // A callback in the condition is an expression of its own: its operators are not the ternary's.
+    'const any = items.some((item) => item.a || item.b || item.c) ? "some" : "none"',
+    'const any = items.some(function (item) { return item.a?.b && item.c?.d }) ? "some" : "none"',
+    'const any = user?.items.some((item) => item.a || item.b) ? "some" : "none"',
     // Operators in the branches are not the condition.
     'const label = ready ? first ?? second ?? third : fallback?.label',
   ],
@@ -55,6 +59,11 @@ ruleTester.run('no-complex-ternary', rules['no-complex-ternary'], {
     {
       code: 'const same = left?.id === right?.id ? "same" : "other"',
       errors: [{ messageId: 'complexTest' }],
+    },
+    // The operators around a callback still count; the ones inside it do not.
+    {
+      code: 'const any = list?.some((item) => item.a || item.b) && ready ? "some" : "none"',
+      errors: [{ messageId: 'complexTest', data: { count: 2 } }],
     },
   ],
 })
