@@ -1,3 +1,19 @@
+const fs = require('node:fs')
+const path = require('node:path')
+const process = require('node:process')
+
+/**
+ * The nearest folder at or above `from` that holds a tsconfig.json, else `from`. The parser stops
+ * its search for a file's tsconfig.json at `tsconfigRootDir`, which defaults to the folder ESLint
+ * starts in: started below the project (`cd src && eslint .`), every typed file was a parse error.
+ */
+const projectFolder = (from) => {
+  for (let folder = from; folder !== path.dirname(folder); folder = path.dirname(folder)) {
+    if (fs.existsSync(path.join(folder, 'tsconfig.json'))) return folder
+  }
+  return from
+}
+
 /**
  * Typed strictness preset (flat) - opt-in promise safety, unsafe-any propagation and
  * assertions, redundant conditions and exhaustive discriminated unions. Requires type
@@ -13,6 +29,7 @@ module.exports = [
     languageOptions: {
       parserOptions: {
         project: true,
+        tsconfigRootDir: projectFolder(process.cwd()),
       },
     },
     rules: {

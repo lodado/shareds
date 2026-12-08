@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import process from 'node:process'
+import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ESLint } from 'eslint'
 import a11y from './a11y.js'
@@ -90,4 +95,29 @@ test('typed corpus defects report once, from strict-types', async () => {
     const [result] = await eslint.lintText(code, { filePath: fixture })
     assert.deepEqual(result.messages.map((message) => message.ruleId ?? message.message), [owner], what)
   }
+})
+
+// The preset reads the start folder when the config loads, so only a CLI started there shows it.
+test('a typed defect reports the same wherever ESLint starts', () => {
+  // ESLint reports real paths and macOS tmpdir is a symlink.
+  const consumer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lodado-start-folder-')))
+  after(() => fs.rmSync(consumer, { recursive: true, force: true }))
+  const folder = path.join(consumer, 'src/features/cart')
+  fs.mkdirSync(folder, { recursive: true })
+  fs.mkdirSync(path.join(consumer, 'node_modules/@lodado'), { recursive: true })
+  fs.symlinkSync(cwd, path.join(consumer, 'node_modules/@lodado/eslint-config'), 'junction')
+  fs.writeFileSync(path.join(consumer, 'eslint.config.mjs'), "import base from '@lodado/eslint-config'\nimport strictTypes from '@lodado/eslint-config/strict-types'\n\nexport default [...base, ...strictTypes]\n")
+  fs.writeFileSync(path.join(consumer, 'tsconfig.json'), '{ "compilerOptions": { "target": "ES2022", "strict": true, "noEmit": true }, "include": ["src"] }\n')
+  fs.writeFileSync(path.join(folder, 'read.ts'), 'interface Item { id: string }\nexport function read(value: unknown): Item {\n  return value as Item\n}\n')
+
+  const eslintBin = path.join(path.dirname(createRequire(import.meta.url).resolve('eslint/package.json')), 'bin/eslint.js')
+  const reportedFrom = (start) => {
+    const file = path.relative(start, path.join(folder, 'read.ts'))
+    const lint = spawnSync(process.execPath, [eslintBin, '--format', 'json', file], { cwd: start, encoding: 'utf8', timeout: 120000 })
+    assert.equal(lint.stderr, '', `started in ${path.relative(consumer, start) || 'the project folder'}`)
+    return JSON.parse(lint.stdout)[0].messages.map((message) => message.ruleId ?? message.message)
+  }
+  assert.deepEqual(reportedFrom(consumer), ['ts/no-unsafe-type-assertion'])
+  assert.deepEqual(reportedFrom(folder), ['ts/no-unsafe-type-assertion'])
+  assert.deepEqual(reportedFrom(path.join(consumer, 'src')), ['ts/no-unsafe-type-assertion'])
 })

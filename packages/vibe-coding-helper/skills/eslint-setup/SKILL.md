@@ -166,7 +166,9 @@ import functional from '@lodado/eslint-config/functional'
 export default [...base, ...strictTypes, ...functional]
 ```
 
-Both use `parserOptions.project: true` (nearest `tsconfig.json`). Ensure matched files
+Both use `parserOptions.project: true` (nearest `tsconfig.json`). `strict-types` lets that
+search reach the nearest `tsconfig.json` at or above the folder ESLint starts in, so
+`cd src && eslint .` reports what a run from the package root reports. Ensure matched files
 belong to that tsconfig; for a different project, append a file-scoped override such as:
 
 ```js
