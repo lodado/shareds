@@ -28,7 +28,8 @@ local-only data. Restart Claude to load the new plugin version.
 
 `pnpm check:installs`, run on `main` after the merge, lists every Claude Code install that is older than its entry in
 this checkout's `.claude-plugin/marketplace.json`, with the `claude plugin update` line for it, and exits 1 when one is.
-It does not read Codex or JCode installs.
+For a stale install in project or local scope it prints the `claude plugin uninstall` line instead: that copy is the
+second one this file rules out. It does not read Codex or JCode installs.
 
 ## Checks
 

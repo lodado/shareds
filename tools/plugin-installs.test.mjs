@@ -7,7 +7,7 @@ import process from 'node:process'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { staleInstalls } from './plugin-installs.mjs'
+import { refreshLine, staleInstalls } from './plugin-installs.mjs'
 
 const MARKETPLACE = {
   name: 'my-vibe-coding-helper',
@@ -45,6 +45,23 @@ test('every install of a plugin is checked, one row per scope', () => {
   assert.deepEqual(stale, [{ name: 'lint-guard', scope: 'project', installed: '0.5.2', latest: '0.6.0' }])
 })
 
+test('an install outside user scope keeps the folder it belongs to', () => {
+  const copy = { ...at('0.5.2', 'local'), projectPath: '/work/app' }
+  const stale = staleInstalls(MARKETPLACE, installs({ 'lint-guard@my-vibe-coding-helper': [copy] }))
+  assert.deepEqual(stale, [{ name: 'lint-guard', scope: 'local', installed: '0.5.2', latest: '0.6.0', projectPath: '/work/app' }])
+})
+
+test('only a user-scope install gets the update line; another scope gets the line that removes the copy', () => {
+  const row = { name: 'lint-guard', installed: '0.5.2', latest: '0.6.0' }
+  assert.equal(refreshLine({ ...row, scope: 'user' }, 'my-vibe-coding-helper'), 'claude plugin update lint-guard@my-vibe-coding-helper')
+  assert.equal(
+    refreshLine({ ...row, scope: 'project', projectPath: '/work/app' }, 'my-vibe-coding-helper'),
+    'claude plugin uninstall lint-guard@my-vibe-coding-helper --scope project (run in /work/app)',
+  )
+  // An older record may not say where the copy lives.
+  assert.equal(refreshLine({ ...row, scope: 'local' }, 'my-vibe-coding-helper'), 'claude plugin uninstall lint-guard@my-vibe-coding-helper --scope local')
+})
+
 test('plugins from another marketplace, or that this marketplace does not list, are left alone', () => {
   const stale = staleInstalls(
     MARKETPLACE,
@@ -60,18 +77,18 @@ test('an install record without plugins lists nothing', () => {
 const SCRIPT = fileURLToPath(new URL('./plugin-installs.mjs', import.meta.url))
 const LISTED = JSON.parse(fs.readFileSync(new URL('../.claude-plugin/marketplace.json', import.meta.url), 'utf8'))
 
-// Runs the command against an install record that holds lint-guard at `version`.
-function runWith(t, version) {
+// Runs the command against an install record that holds these installs of lint-guard.
+function runWith(t, ...copies) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-installs-'))
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }))
   const record = path.join(folder, 'installed_plugins.json')
-  fs.writeFileSync(record, JSON.stringify(installs({ [`lint-guard@${LISTED.name}`]: [at(version)] })))
+  fs.writeFileSync(record, JSON.stringify(installs({ [`lint-guard@${LISTED.name}`]: copies })))
   return spawnSync(process.execPath, [SCRIPT, record], { encoding: 'utf8' })
 }
 
 test('the command exits 1 and prints the update line for a stale install', (t) => {
   const latest = LISTED.plugins.find((plugin) => plugin.name === 'lint-guard').version
-  const run = runWith(t, '0.0.1')
+  const run = runWith(t, at('0.0.1'))
   assert.equal(run.status, 1)
   assert.equal(
     run.stdout,
@@ -79,8 +96,23 @@ test('the command exits 1 and prints the update line for a stale install', (t) =
   )
 })
 
+test('the command prints the line that removes a stale copy outside user scope, and says why', (t) => {
+  const latest = LISTED.plugins.find((plugin) => plugin.name === 'lint-guard').version
+  const run = runWith(t, at(latest), { ...at('0.0.1', 'project'), projectPath: '/work/app' })
+  assert.equal(run.status, 1)
+  assert.equal(
+    run.stdout,
+    [
+      `lint-guard 0.0.1 -> ${latest} (project): claude plugin uninstall lint-guard@${LISTED.name} --scope project (run in /work/app)`,
+      '1 install(s) behind the marketplace.',
+      'A project or local install is a second copy: this repository installs at user scope only, so its line removes it.',
+      '',
+    ].join('\n'),
+  )
+})
+
 test('the command exits 0 when every install matches', (t) => {
-  const run = runWith(t, LISTED.plugins.find((plugin) => plugin.name === 'lint-guard').version)
+  const run = runWith(t, at(LISTED.plugins.find((plugin) => plugin.name === 'lint-guard').version))
   assert.equal(run.status, 0)
   assert.equal(run.stdout, 'Every install matches the marketplace.\n')
 })

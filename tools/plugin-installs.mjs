@@ -19,7 +19,10 @@ function isOlder(installed, latest) {
   return false
 }
 
-/** Installs older than the marketplace entry: `[{ name, scope, installed, latest }]`. */
+/**
+ * Installs older than the marketplace entry: `[{ name, scope, installed, latest }]`, with the
+ * `projectPath` an install outside user scope belongs to.
+ */
 export function staleInstalls(marketplace, record) {
   const latest = new Map(marketplace.plugins.map((plugin) => [plugin.name, plugin.version]))
   return Object.entries(record.plugins ?? {}).flatMap(([id, installs]) => {
@@ -27,9 +30,30 @@ export function staleInstalls(marketplace, record) {
     if (source !== marketplace.name || !latest.has(name)) return []
     return installs
       .filter((install) => isOlder(install.version, latest.get(name)))
-      .map((install) => ({ name, scope: install.scope, installed: install.version, latest: latest.get(name) }))
+      .map((install) => ({
+        name,
+        scope: install.scope,
+        installed: install.version,
+        latest: latest.get(name),
+        ...(install.projectPath ? { projectPath: install.projectPath } : {}),
+      }))
   })
 }
+
+/**
+ * The command for a stale install. `claude plugin update` refreshes the user-scope install, and this
+ * repository keeps no other: an install in project or local scope is a second copy, so its line
+ * removes it, from the folder it belongs to.
+ */
+export function refreshLine({ name, scope, projectPath }, marketplaceName) {
+  const id = `${name}@${marketplaceName}`
+  if (scope === 'user') return `claude plugin update ${id}`
+  const where = projectPath ? ` (run in ${projectPath})` : ''
+  return `claude plugin uninstall ${id} --scope ${scope}${where}`
+}
+
+const SECOND_COPY_NOTE =
+  'A project or local install is a second copy: this repository installs at user scope only, so its line removes it.'
 
 const print = (line) => process.stdout.write(`${line}\n`)
 
@@ -42,14 +66,16 @@ function main() {
   }
   const marketplace = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin/marketplace.json'), 'utf8'))
   const stale = staleInstalls(marketplace, JSON.parse(fs.readFileSync(recordPath, 'utf8')))
-  for (const { name, scope, installed, latest } of stale) {
-    print(`${name} ${installed} -> ${latest} (${scope}): claude plugin update ${name}@${marketplace.name}`)
+  for (const install of stale) {
+    const { name, scope, installed, latest } = install
+    print(`${name} ${installed} -> ${latest} (${scope}): ${refreshLine(install, marketplace.name)}`)
   }
   if (stale.length === 0) {
     print('Every install matches the marketplace.')
     return 0
   }
   print(`${stale.length} install(s) behind the marketplace.`)
+  if (stale.some((install) => install.scope !== 'user')) print(SECOND_COPY_NOTE)
   return 1
 }
 
