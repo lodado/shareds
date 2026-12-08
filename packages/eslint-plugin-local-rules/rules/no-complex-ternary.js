@@ -1,28 +1,25 @@
 const SKIPPED_KEYS = new Set(['parent', 'loc', 'range', 'start', 'end'])
+const COUNTED = new Set(['LogicalExpression', 'ChainExpression'])
+// One operator or one optional chain (`a && b ? x : y`, `user?.name ? x : y`) reads at a glance.
+const LIMIT = 2
 
-/** Walks an expression subtree looking for logical operators or optional chains. */
-function containsComplexity(node) {
-  if (node === null || typeof node !== 'object' || typeof node.type !== 'string') {
-    return false
+/** Counts the logical operators and optional chains in an expression subtree. */
+function operatorCount(node) {
+  if (node === null || typeof node !== 'object') {
+    return 0
   }
 
-  if (node.type === 'LogicalExpression' || node.type === 'ChainExpression') {
-    return true
+  if (Array.isArray(node)) {
+    return node.reduce((sum, item) => sum + operatorCount(item), 0)
   }
 
-  return Object.keys(node).some((key) => {
-    if (SKIPPED_KEYS.has(key)) {
-      return false
-    }
+  if (typeof node.type !== 'string') {
+    return 0
+  }
 
-    const value = node[key]
-
-    if (Array.isArray(value)) {
-      return value.some(containsComplexity)
-    }
-
-    return containsComplexity(value)
-  })
+  return Object.keys(node)
+    .filter((key) => !SKIPPED_KEYS.has(key))
+    .reduce((sum, key) => sum + operatorCount(node[key]), COUNTED.has(node.type) ? 1 : 0)
 }
 
 module.exports = {
@@ -32,21 +29,23 @@ module.exports = {
       // Nesting is core `no-nested-ternary`'s job (the base preset turns it on); reporting it here
       // too would report one defect twice.
       description:
-        'disallow ternaries whose condition contains logical operators or optional chains - extract a named pure function with early returns, or a lookup object',
+        'disallow ternaries whose condition combines two or more logical operators or optional chains - name the condition, or extract a pure function with early returns or a lookup object',
       category: 'Best Practices',
-      recommended: 'warn',
+      recommended: 'error',
     },
     schema: [],
     messages: {
       complexTest:
-        'Ternary condition contains a logical operator or optional chain. Extract a named pure function with early returns, or a lookup object.',
+        'Ternary condition combines {{count}} logical operators or optional chains. Name the condition in a variable, or extract a pure function with early returns or a lookup object.',
     },
   },
   create(context) {
     return {
       ConditionalExpression(node) {
-        if (containsComplexity(node.test)) {
-          context.report({ node, messageId: 'complexTest' })
+        const count = operatorCount(node.test)
+
+        if (count >= LIMIT) {
+          context.report({ node, messageId: 'complexTest', data: { count } })
         }
       },
     }

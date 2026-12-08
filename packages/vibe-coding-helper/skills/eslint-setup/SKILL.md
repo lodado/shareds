@@ -154,6 +154,16 @@ The file stores a count per (file, rule), so a fix and a regression of the same 
 in the same file cancel out - prune regularly. IDEs apply the file automatically on
 ESLint 10.1+.
 
+The same file absorbs a release that turns a warning into an error. 2.3.0 does that for
+`require-effect-annotation` and `no-complex-ternary`, because a warning is printed on every
+run and never fixed. Record what the two rules already report, one rule at a time:
+
+```bash
+npx eslint . --suppress-rule @lodado/local-rules/require-effect-annotation --suppress-rule @lodado/local-rules/no-complex-ternary
+```
+
+Suppressions hold errors only; a rule left at `warn` cannot be recorded this way.
+
 ### Type-aware checks
 
 Add these presets after the base and framework presets when the project has a tsconfig:
@@ -483,13 +493,13 @@ of its line; a lint directive, `// TODO` or `// wip` is not a reason.
 | `no-response-type-assertion`       | error    | `(await res.json()) as Payload`, `as unknown as Payload` or `res.json<Payload>()` — asserting a boundary payload instead of parsing it           |
 | `no-swallowed-rejection`           | error    | `.catch(() => {})`, a log-only rejection handler, or `() => null` whose result nobody reads                                                      |
 | `no-nondeterministic-render`       | error    | `new Date()`, `crypto.randomUUID()` (a random key) or `toLocaleString()` with no locale while rendering a component or hook                      |
+| `require-effect-annotation`        | error    | `useEffect` with no comment naming the external system, reason and cleanup                                                                       |
+| `no-complex-ternary`               | error    | a ternary whose condition combines two or more logical operators or optional chains; nesting is base `no-nested-ternary`                         |
 | `require-discriminated-state`      | warn     | a `status` literal union sitting next to optional siblings instead of one member per state                                                       |
 | `no-boolean-state-flags`           | warn     | parallel `isLoading` / `isError` flags for one flow, or two boolean `useState`s that one function sets together                                  |
 | `no-action-in-state`               | warn     | an action (`retry`, `reset`) stored inside a state union member or state value instead of beside it                                              |
-| `require-effect-annotation`        | warn     | `useEffect` with no comment naming the external system, reason and cleanup                                                                       |
 | `no-use-client-above-leaf`         | warn     | `'use client'` on a Next.js `page`/`layout`/`template`/`default` route file                                                                      |
 | `no-derived-state-member`          | warn     | a state union member carrying the same fields as a sibling under a different tag (`ready` / `paging`)                                            |
-| `no-complex-ternary`               | warn     | a ternary whose condition holds a logical operator or an optional chain; nesting is base `no-nested-ternary`                                     |
 | `interaction-hover-needs-focus`    | warn     | an interactive element that styles its hover state with no matching focus style                                                                  |
 | `scenario-test-filename`           | off      | test files that do not name their layer (`*.scenario.test.*` / `*.unit.test.*`)                                                                  |
 

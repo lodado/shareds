@@ -76,6 +76,8 @@ const CASES = [
   ['a local nothing reads, in a script', 'src/lib/total.mjs', 'export function total() {\n  const unused = 1\n  return 2\n}\n', 'unused-imports/no-unused-vars'],
   ['a call result nothing reads', 'src/lib/total.ts', 'export function total(read: () => number): number {\n  const unused = read()\n  return 2\n}\n', 'unused-imports/no-unused-vars'],
   ['a value overwritten before it is read', 'src/lib/total.ts', 'export function total(read: () => number): number {\n  let sum = read()\n  sum = 2\n  return sum\n}\n', 'no-useless-assignment'],
+  ['a ternary on a condition with two operators', 'src/lib/label.ts', "export function label(a: boolean, b: boolean, c: boolean): string {\n  return (a && b) || c ? 'x' : 'y'\n}\n", '@lodado/local-rules/no-complex-ternary'],
+  ['an effect with no written reason', 'src/components/Title.tsx', component("  useEffect(() => {\n    document.title = 'Orders'\n  }, [])\n  return <ul />", "import { useEffect } from 'react'\n\n"), '@lodado/local-rules/require-effect-annotation'],
   ['a first value every branch replaces', 'src/lib/label.ts', "export function label(flag: boolean): string {\n  let text = ''\n  if (flag) {\n    text = 'a'\n  }\n  else {\n    text = 'b'\n  }\n  return text\n}\n", 'no-useless-assignment'],
 ]
 
@@ -88,6 +90,16 @@ for (const [label, presets] of Object.entries(linters)) {
     }
   })
 }
+
+// A warning does not fail the lint, so it is printed on every run and never fixed. A local rule
+// whose verdict needs no judgement call fails the lint instead.
+test('local rules with a certain verdict fail the lint', async () => {
+  const blocking = ['@lodado/local-rules/no-complex-ternary', '@lodado/local-rules/require-effect-annotation']
+  for (const [what, file, code, owner] of CASES.filter(([, , , rule]) => blocking.includes(rule))) {
+    const [result] = await linters['preset order'].lintText(code, { filePath: path.join(cwd, file) })
+    assert.deepEqual(result.messages.map((message) => [message.ruleId, message.severity]), [[owner, 2]], what)
+  }
+})
 
 const TYPED_CASES = [
   ['an assertion laundered through unknown', 'interface Item { id: string }\nexport function read(value: unknown): Item {\n  return value as Item\n}\n', 'ts/no-unsafe-type-assertion'],

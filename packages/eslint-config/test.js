@@ -116,13 +116,21 @@ const main = async () => {
   )
   console.log('ok  base/no-console reports')
 
-  // Judgement calls remain warnings under the explicit preset policy.
+  // A rule that asks for a written reason fails the lint; a judgement call stays a warning.
   const effect = await lint([...BASE, ...PRESETS['local-rules']], 'useEffect(() => {}, [])\n', 'sample-effect.tsx')
   const annotation = effect.messages.find(
     (message) => message.ruleId === '@lodado/local-rules/require-effect-annotation',
   )
   assert.ok(annotation, 'local-rules: require-effect-annotation did not report on an undocumented effect')
-  assert.strictEqual(annotation.severity, 1, 'local-rules: require-effect-annotation should be a warning')
+  assert.strictEqual(annotation.severity, 2, 'local-rules: require-effect-annotation should fail the lint')
+  const route = await lint(
+    [...BASE, ...PRESETS['local-rules']],
+    "'use client'\n\nexport default function Page() {\n  return null\n}\n",
+    'app/page.tsx',
+  )
+  const boundary = route.messages.find((message) => message.ruleId === '@lodado/local-rules/no-use-client-above-leaf')
+  assert.ok(boundary, "local-rules: no-use-client-above-leaf did not report 'use client' on a route file")
+  assert.strictEqual(boundary.severity, 1, 'local-rules: no-use-client-above-leaf should remain a warning')
   console.log('ok  local-rules severity follows explicit severity policy')
 
   // Opt-in rules ship off, so a repo with its own test-file convention is not flooded.
