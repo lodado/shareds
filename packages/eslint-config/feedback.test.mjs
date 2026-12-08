@@ -224,7 +224,7 @@ test('ai preset adds the AI defects no other preset catches and defers on the re
   }
 })
 
-test('design preset reports token drift and server/client leaks, and defers a11y and security', async () => {
+test('design preset reports token drift and placeholder code, and defers a11y and security', async () => {
   const { default: design } = await import('./design.mjs')
   const eslint = createLinter([...base, ...react, ...design])
   const file = path.join(cwd, 'sample-design.tsx')
@@ -235,8 +235,6 @@ test('design preset reports token drift and server/client leaks, and defers a11y
     ['no-arbitrary-border-radius', 'export const Box = () => <div className="rounded-[7px]" />'],
     ['no-arbitrary-zindex', 'export const Box = () => <div className="z-[100]" />'],
     ['no-placeholder-code', 'export const send = (): void => { throw new Error("Not implemented") }'],
-    ['no-leaked-env-on-client', '"use client"\nexport const key = process.env.STRIPE_SECRET_KEY'],
-    ['no-server-only-in-client', '"use client"\nimport fs from "node:fs"\nexport const read = (): string => fs.readFileSync("a", "utf8")'],
   ]
   for (const [rule, code] of cases) {
     await reports(eslint, code, `deslint/${rule}`, file)
@@ -251,6 +249,9 @@ test('design preset reports token drift and server/client leaks, and defers a11y
   for (const [rule, owner] of Object.entries(DEFERRED)) {
     assert.ok(!config.rules[`deslint/${rule}`]?.[0], `${rule} is owned by ${owner}`)
   }
+  // The security rules moved to the `security` preset: every one of them is deferred here.
+  const { DESLINT_SECURITY } = await import('./security.mjs')
+  for (const rule of Object.keys(DESLINT_SECURITY)) assert.equal(DEFERRED[rule], 'security', rule)
   const plugin = (await import('@deslint/eslint-plugin')).default
   const enabled = Object.keys(config.rules).filter((rule) => rule.startsWith('deslint/') && config.rules[rule][0])
   assert.ok(enabled.length < Object.keys(plugin.rules).length, 'design lists its rules instead of spreading recommended')

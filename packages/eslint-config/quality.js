@@ -1,7 +1,5 @@
 const sonarjs = require('eslint-plugin-sonarjs')
-const { CODE_FILES } = require('./code-files')
-
-const TEST_FILES = ['**/*.{test,spec,e2e}.?([cm])[jt]s?(x)', '**/{e2e,playwright}/**/*.?([cm])[jt]s?(x)']
+const { CODE_FILES, TEST_FILES } = require('./code-files')
 
 /**
  * General code-quality preset (flat): SonarJS recommended plus AI-output reliability checks.

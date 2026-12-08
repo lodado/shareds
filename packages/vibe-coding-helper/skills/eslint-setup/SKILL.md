@@ -70,6 +70,7 @@ import and spread each required preset. No Jest preset is added.
 | Package styling with Tailwind CSS v4                                            | add tailwind                                                                |
 | Repo where coding agents write most of the code                                 | add ai                                                                      |
 | Repo with a Tailwind design system to hold the line on                          | add design                                                                  |
+| Repo that handles requests, secrets or markup built from strings                | add security, see [Security](#security-what-one-statement-can-show)         |
 | Repo implementing WAI-ARIA widgets, dialogs or selects (menu, tabs ...)         | add interaction                                                             |
 | Repo that wants one export, function and file-name style everywhere             | add conventions, see [Conventions](#conventions-one-spelling-per-choice)    |
 | FSD repo                                                                        | add fsd, optionally `fsdBoundaries(...)`, see [FSD](#fsd-layers-and-slices) |
@@ -78,8 +79,8 @@ import and spread each required preset. No Jest preset is added.
 
 | App/Next app with a shared image boundary | add `images({ appImageModules })` |
 
-Order matters only where this file says so: keep `base` first, spread `ai` after `quality`,
-and spread `fsd` before `strict(policy)`. Every other preset reports the same diagnostics in
+Order matters only where this file says so: keep `base` first, spread `ai` and `security` after
+`quality`, and spread `fsd` before `strict(policy)`. Every other preset reports the same diagnostics in
 any order - the package tests lint a defect corpus in both orders.
 The public import stays `@lodado/eslint-config/react` even though its source is ESM.
 
@@ -401,7 +402,62 @@ rules: {
 }
 ```
 
-### Design: token drift, coverage and server/client leaks
+### Security: what one statement can show
+
+`security` is opt-in and needs four peers the preset does not install:
+
+```bash
+pnpm add -D @deslint/eslint-plugin eslint-plugin-ai-guard eslint-plugin-no-secrets eslint-plugin-no-unsanitized
+```
+
+The security checks used to sit in `quality`, `ai` and `design`, so taking path-traversal or SSRF
+checks meant taking the design-token rules too. This preset gathers them and adds two kinds no
+preset reported: a string reaching a DOM sink, and a literal shaped like a provider key.
+**Spread `security` after `quality`** - it turns off the SonarJS secret and SQL rules its owners
+replace. Each kind has one owner, so one defect reports once:
+
+| Rule                                                                                                   | Severity | What it catches                                                                                              |
+| ------------------------------------------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `deslint/no-leaked-env-on-client`, `deslint/no-server-only-in-client`, `deslint/no-leaked-stack-trace` | error    | a secret env var or a server module in a `'use client'` file; a stack trace in a response                    |
+| `deslint/no-shell-injection`, `-path-traversal`, `-ssrf`, `-unsafe-mass-assignment`, `-disabled-tls`   | error    | request input reaching a shell, a file path, a fetch or a model update; certificate checks turned off        |
+| `deslint/safe-redirect`, `-require-jwt-expiry`, `-no-unvalidated-input`, `-no-hardcoded-localhost`     | warn     | security smells that need a human look                                                                       |
+| `ai-guard/no-hardcoded-secret`                                                                         | error    | a literal held by a name that says secret, password, API key or token                                        |
+| `ai-guard/no-sql-string-concat`                                                                        | error    | SQL built by string concatenation or a template literal                                                      |
+| `no-secrets/no-secrets`                                                                                | error    | a literal shaped like a provider key or a private key block, whatever holds it - an argument, a comment, JSX |
+| `no-unsanitized/property`, `no-unsanitized/method`                                                     | error    | a string reaching `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `document.write`                         |
+
+- **Secrets.** `ai-guard` reads the name, `no-secrets` reads the value: AWS, Stripe live, GitHub,
+  Google, Slack, npm and model-provider key prefixes, and private key headers. `no-secrets` skips
+  the names `ai-guard` reads, so a key under `apiKey` reports once. Its entropy check is off: it
+  reported 58 strings in 2,089 files of consumer code, nearly all long identifiers. A random
+  secret under a plain name (`const token = '...'`) therefore passes lint. One literal still
+  reports twice: a key assigned to a secret-named member (`config.apiKey = 'AKIA...'`).
+- **DOM sinks.** A literal passes, and so does `DOMPurify.sanitize(...)` or `sanitizeHtml(...)`.
+  For a sanitizer under another name, restate both rules with it in `escape.methods`.
+  `import(name)` is not checked: in a bundled app it is a module path, not markup. Test files
+  are not checked either: a test builds its page from strings it wrote itself.
+- **Client env.** A client file reads `process.env.NEXT_PUBLIC_*` from the global. `next` turns
+  `node/prefer-global/process` off, because the import that base rule asks for is a server module
+  in a client file.
+- **`ai` and `security`** hold the same secret and SQL rules at the same severity. Either one, or
+  both, reports them once.
+
+The rest stays where it was: `eval` and `new Function` in `base`; weak hashes, `Math.random` for
+a token, JWT `none`, a regular expression that backtracks without end and CORS on an Express app
+in `quality`; `dangerouslySetInnerHTML` in `react` (warn); `postMessage(data, '*')` in `quality`
+once `strict-types` gives it types.
+
+**What lint cannot show.** A rule reads one statement. It does not follow a value through
+functions, notice a check that is missing, or know an API it was not written for. The package's
+`security-corpus.test.mjs` keeps six snippets that pass every preset here: any origin allowed with
+credentials in a route handler, a session cookie set through `next/headers` with its flags off, a
+server action that deletes with no authorization, a `RegExp` built from request input, an object
+key taken from request input, and a token kept in `localStorage`. Lint also never sees a
+vulnerable dependency, a secret in a file it does not lint, or one already in git history. Run
+these beside it: a secret scanner on commits, a dependency audit (`pnpm audit`), a dataflow
+scanner in CI, and a person reviewing authorization.
+
+### Design: token drift and coverage
 
 `design` is opt-in and needs one peer the preset does not install:
 
@@ -410,15 +466,14 @@ pnpm add -D @deslint/eslint-plugin
 ```
 
 `@deslint/eslint-plugin` judges the axis the other presets leave alone: whether
-generated markup escapes the design system instead of using it.
+generated markup escapes the design system instead of using it. Its security rules are in
+`security` since 2.3.0; a repo that relied on `design` for them adds that preset.
 
 | Rule                                                                                                                                                                                              | Severity | What it catches                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------- |
 | `deslint/no-arbitrary-colors`, `-spacing`, `-typography`, `-border-radius`, `-zindex`, `deslint/no-magic-numbers-layout`                                                                          | error    | `bg-[#1A5276]`, `p-[13px]`, `z-[100]` - a value escaping the theme scale  |
-| `deslint/no-leaked-env-on-client`, `deslint/no-server-only-in-client`                                                                                                                             | error    | a secret env var or a server module reaching a `'use client'` file        |
-| `deslint/no-placeholder-code`, `deslint/no-mock-data-in-prod`, `deslint/no-leaked-stack-trace`                                                                                                    | error    | `throw new Error('Not implemented')` and fixtures shipped as product code |
-| `deslint/no-disabled-tls`, `-unsafe-mass-assignment`, `-shell-injection`, `-path-traversal`, `-ssrf`, `deslint/viewport-meta`                                                                     | error    | security and viewport defects no other preset checks                      |
-| `deslint/safe-redirect`, `-require-jwt-expiry`, `-no-unvalidated-input`, `-no-hardcoded-localhost`                                                                                                | warn     | security smells that need a human look                                    |
+| `deslint/no-placeholder-code`, `deslint/no-mock-data-in-prod`                                                                                                                                     | error    | `throw new Error('Not implemented')` and fixtures shipped as product code |
+| `deslint/viewport-meta`                                                                                                                                                                           | error    | a viewport meta tag that turns off zooming                                |
 | `deslint/focus-visible-style`, `-heading-hierarchy`, `-touch-target-size`, `-prefers-reduced-motion`                                                                                              | warn     | accessibility jsx-a11y does not check                                     |
 | `deslint/dark-mode-coverage`, `deslint/responsive-required`, `deslint/spacing-rhythm-consistency`, `deslint/consistent-color-palette`, `deslint/no-inline-styles`, `deslint/max-tailwind-classes` | warn     | coverage and rhythm the theme cannot decide on its own                    |
 
@@ -428,8 +483,8 @@ becomes noise.
 
 The preset lists every rule it turns on, so a plugin release cannot switch a new one on.
 Rules another preset already decides - alt text, labels, semantic HTML, conflicting
-classes, hydration, secrets, SQL - stay off, and `DEFERRED` in `design.mjs` names each
-owner. `@deslint/eslint-plugin` is ESM-only, which is why the
+classes, hydration, secrets, SQL, and the security rules above - stay off, and `DEFERRED` in
+`design.mjs` names each owner. `@deslint/eslint-plugin` is ESM-only, which is why the
 preset is `design.mjs`; the public import stays `@lodado/eslint-config/design`.
 
 ### Interaction: widget contracts and widget choice

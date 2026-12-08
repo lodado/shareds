@@ -16,6 +16,10 @@ module.exports = [
       // Certain defects, not judgement calls.
       '@next/next/no-async-client-component': 'error',
       '@next/next/no-typos': 'error',
+      // Next replaces `process.env.NEXT_PUBLIC_X` where the code reads it from the global, and a
+      // client file must not import `node:process` (security: deslint/no-server-only-in-client),
+      // so the base rule that asks for that import had no spelling that passed both.
+      'node/prefer-global/process': 'off',
     },
   },
 ]

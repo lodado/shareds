@@ -38,8 +38,8 @@ JS에서는 base `no-undef`, TS에서는 tsc가 담당하며, 이 규칙은 `Rea
   `assertions-in-tests`, `no-empty-test-title`, `no-debug-commands-in-ui-tests`, `no-fixed-wait-in-tests`,
   `no-networkidle-wait`, `no-forced-browser-interaction`은 테스트 파일에서 끈다. `react`나 `testing`을
   쓰지 않는 레포는 해당 규칙을 다시 켠다.
-- `ai` preset을 켜면 비밀값과 SQL 문자열 결합은 `ai-guard`가 담당하고 `no-hardcoded-passwords`,
-  `no-hardcoded-secrets`, `sql-queries`는 꺼진다. `ai`는 `quality` 뒤에 펼친다.
+- `ai`나 `security` preset을 켜면 비밀값과 SQL 문자열 결합은 `ai-guard`가 담당하고 `no-hardcoded-passwords`,
+  `no-hardcoded-secrets`, `sql-queries`는 꺼진다. 두 preset 모두 `quality` 뒤에 펼친다.
 - 타입이 배제한 비교(`string` 값을 `undefined`와 비교)는 `strict-types`의 `ts/no-unnecessary-condition`이
   담당하고 `different-types-comparison`은 끈다. 타입이 아예 겹치지 않는 비교는 tsc가 거부한다.
 - 버튼의 `type` 누락 검사는 유지한다. 타입 검사가 버튼의 기본 submit 동작을 막아주지는 않는다.
