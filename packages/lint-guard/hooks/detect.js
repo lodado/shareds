@@ -212,7 +212,9 @@ const WRAPPER = /^(?:(?:env|command|time|sudo|nice|nohup|exec|builtin)(?:\s+-\S+
 const GIT_COMMIT = /^git\s+(?:-{1,2}[\w-]+(?:=\S*)?(?:\s+(?!commit\b)\S+)?\s+)*commit\b/
 const SHELL_C = /-c\s+(['"])([\s\S]*?)\1/g
 
-export function isGitCommit(command = '') {
+// A commit the text shows when it is cut at every separator, quotes unread. It also sees one behind
+// a wrapper the walk below does not know (`xargs sh -c '...'`).
+function readsAsCommit(command) {
   const inner = [...command.matchAll(SHELL_C)].map((match) => match[2])
   return [command, ...inner].some((text) =>
     text.split(/[;&|()\n]+/).some((segment) => {
@@ -226,37 +228,84 @@ export function isGitCommit(command = '') {
   )
 }
 
+// Either reading finds the commit: the walk also sees one behind `if`, `do`, `{`, `!`, a quoted
+// command name or `bash -lc`.
+export function isGitCommit(command = '') {
+  if (readsAsCommit(command)) return true
+  const { named, session, unknown } = commitFolders(command)
+  return session || unknown || named.length > 0
+}
+
 // `git add . && git commit` stages after the guard runs, so new untracked files must be read too.
-export const stagesInSameCommand = (command = '') => /\bgit\b[^;&|\n]*\badd\b/.test(command)
+export const stagesInSameCommand = (command = '') => /\bgit\b[^;&|\n]+\badd\b/.test(command)
 
 // One shell word with its quotes: quoted runs, escaped characters and plain text, with no blank
-// space or command separator outside a quote.
-const SHELL_WORD = String.raw`(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\;&|()])+`
-// A comment to the end of its line (`#` where a word would start), one word, a subshell bracket, or a
-// command separator. Blank space and a quote that never closes match nothing.
-const SHELL_TOKEN = new RegExp(
-  String.raw`(?<comment>#[^\n]*)|(?<word>${SHELL_WORD})|(?<bracket>[()])|(?<separator>[;&|\n])`,
-  'gs',
-)
+// space, command separator or `<` outside a quote.
+const SHELL_WORD = String.raw`(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\;&|()<])+`
+// A comment to the end of its line (`#` where a word would start), a here-string (`<<<`, which has
+// no lines of its own), the start of a here-document (`<<`, then `-` when its lines may start with
+// tabs, then the word that ends it), one word, a subshell bracket, or a command separator. Blank
+// space, a lone `<` and a quote that never closes match nothing.
+const SHELL_TOKEN = String.raw`(?<comment>#[^\n]*)|<<<|<<(?<here>-?[ \t]*${SHELL_WORD})|(?<word>${SHELL_WORD})|(?<bracket>[()])|(?<separator>[;&|\n])`
 const WORD_PIECE = /'(?<single>[^']*)'|"(?<double>(?:\\.|[^"\\])*)"|\\(?<escaped>.)|(?<plain>[^'"\\]+)/gs
 
-// A shell command as its simple commands (lists of words) and the subshell brackets around them.
-// Quotes are resolved, so the text of a commit message is one word and never reads as a command.
-// A word that holds `$` or a backtick is `computed`: its value exists only when the command runs.
+// A shell command as its simple commands and the subshell brackets around them. A command is its
+// words and the here-documents it opens. Quotes are resolved, so the text of a commit message is
+// one word and never reads as a command; the lines of a here-document are text too, kept with the
+// command they are handed to. A word that holds `$` or a backtick is `computed`: its value exists
+// only when the command runs.
 function shellParts(command) {
   const parts = []
-  let words = []
+  let simple = { words: [], here: [] }
+  // Here-documents whose lines start after the next line break.
+  let opened = []
   const endCommand = () => {
-    if (words.length > 0) parts.push(words)
-    words = []
+    if (simple.words.length > 0 || simple.here.length > 0) parts.push(simple)
+    simple = { words: [], here: [] }
   }
-  for (const { groups } of command.matchAll(SHELL_TOKEN)) {
-    if (groups.word !== undefined) words.push(shellWord(groups.word))
+  const token = new RegExp(SHELL_TOKEN, 'gs')
+  for (let match = token.exec(command); match !== null; match = token.exec(command)) {
+    const { groups } = match
+    if (groups.word !== undefined) simple.words.push(shellWord(groups.word))
+    if (groups.here !== undefined) {
+      const document = {
+        ends: shellWord(groups.here.replace(/^-?[ \t]*/, '')).text,
+        tabs: groups.here.startsWith('-'),
+        text: '',
+      }
+      simple.here.push(document)
+      opened.push(document)
+    }
     if (groups.bracket !== undefined || groups.separator !== undefined) endCommand()
     if (groups.bracket !== undefined) parts.push(groups.bracket)
+    if (groups.separator === '\n') {
+      for (const document of opened) {
+        const lines = hereDocumentLines(command, token.lastIndex, document)
+        document.text = lines.text
+        token.lastIndex = lines.next
+      }
+      opened = []
+    }
   }
   endCommand()
   return parts
+}
+
+// The lines of a here-document that start at `from`, and the place after the line that ends it.
+// Without that line the rest of the command is its text, as in a shell.
+function hereDocumentLines(command, from, { ends, tabs }) {
+  let at = from
+  while (at < command.length) {
+    const lineBreak = command.indexOf('\n', at)
+    const end = lineBreak < 0 ? command.length : lineBreak
+    const line = command.slice(at, end)
+    // `<<-` lets the lines, the last one too, start with tabs.
+    if ((tabs ? line.replace(/^\t+/, '') : line) === ends) {
+      return { text: command.slice(from, at), next: Math.min(end + 1, command.length) }
+    }
+    at = end + 1
+  }
+  return { text: command.slice(from), next: command.length }
 }
 
 // A word as the shell passes it on, quotes and backslashes resolved.
@@ -342,48 +391,100 @@ function shellScript(words) {
   return flag < 0 ? undefined : words[flag + 1]?.text
 }
 
-// What one simple command does to the walk: the folder the shell stands in after it, and the folder
-// of the commit it makes when it makes one.
-function afterCommand(words, current) {
+// What one simple command does to the walk: the folder the shell stands in after it, and the
+// folders of the commits it makes.
+function afterCommand(words, here, current) {
   const name = words[0]?.text
-  if (FOLDER_CHANGERS.has(name)) return { folder: afterFolderChange(words, current) }
-  if (name === 'popd') return { folder: UNKNOWN }
-  if (name === 'git') {
-    const commit = gitCommitFolder(words, current)
-    if (commit !== undefined) return { folder: current, commit }
-  }
-  // The lines after `<<` are text for this command, and here they would read as commands of their
-  // own. The folder is not guessed from there on.
-  if (words.some((word) => word.text.includes('<<'))) return { folder: UNKNOWN, commit: UNKNOWN }
+  if (FOLDER_CHANGERS.has(name)) return { folder: afterFolderChange(words, current), commits: [] }
+  if (name === 'popd') return { folder: UNKNOWN, commits: [] }
+  const commit = name === 'git' ? gitCommitFolder(words, current) : undefined
+  // The lines of the commit's own here-document are its message, whatever they say.
+  if (commit !== undefined) return { folder: current, commits: [commit] }
   const script = SHELLS.has(name) ? shellScript(words) : undefined
-  if (script !== undefined) return { folder: current, commit: firstCommitFolder(script, current) }
-  return { folder: current }
+  const scripted = script === undefined ? [] : commitsIn(script, current)
+  // Lines handed to any other command may be a script it runs (`bash <<EOF`, `cat <<EOF | sh`), in
+  // a folder the walk cannot see.
+  const handed = here.some((document) => isGitCommit(document.text)) ? [UNKNOWN] : []
+  return { folder: current, commits: [...scripted, ...handed] }
 }
 
-// The folder of the first commit in `command`, read from `start`; undefined when it holds no commit.
-function firstCommitFolder(command, start) {
-  let current = start
+// Reserved words in front of a command, and how many branches or loops each opens or closes.
+const RESERVED = new Map([
+  ['{', 0],
+  ['!', 0],
+  ['then', 0],
+  ['do', 0],
+  ['else', 0],
+  ['elif', 0],
+  ['if', 1],
+  ['while', 1],
+  ['until', 1],
+  ['for', 1],
+  ['select', 1],
+  ['fi', -1],
+  ['done', -1],
+])
+// `for x in a b` holds words, not a command.
+const HOLDS_WORDS = new Set(['for', 'select'])
+// The walk does not follow the shell past these: the `)` of a `case` pattern closes no subshell,
+// and a function runs where it is called, not where it is written.
+const NOT_FOLLOWED = new Set(['case', 'function'])
+
+// The command behind the reserved words in front of it (`then git commit`, `{ cd dir`), with the
+// branches and loops those words open, and whether the walk still follows the shell after it.
+function behindReservedWords(words) {
+  let rest = withoutPrefix(words)
+  let opens = 0
+  for (let name = rest[0]?.text; RESERVED.has(name); name = rest[0]?.text) {
+    opens += RESERVED.get(name)
+    rest = HOLDS_WORDS.has(name) ? [] : withoutPrefix(rest.slice(1))
+  }
+  return { rest, opens, follows: !NOT_FOLLOWED.has(rest[0]?.text) }
+}
+
+// Where each commit in `command` runs, read from `start`: null (the session folder), a folder as
+// written, or UNKNOWN.
+function commitsIn(command, start) {
+  const commits = []
+  let folder = start
   // The folder outside each open subshell: a subshell's moves end with it.
   const outside = []
+  // How many `if`, `while` and `for` are open. A command inside one may run, or not, or more than
+  // once, so a move there leaves the folder unknown.
+  let branches = 0
+  let followed = true
+  let before
   for (const part of shellParts(command)) {
-    if (part === '(') outside.push(current)
-    else if (part === ')') current = outside.length > 0 ? outside.pop() : current
-    else {
-      const step = afterCommand(withoutPrefix(part), current)
-      if (step.commit !== undefined) return step.commit
-      current = step.folder
+    if (part === '(') outside.push(folder)
+    else if (part === ')') {
+      // `name()` writes a function.
+      followed &&= before !== '('
+      if (outside.length > 0) folder = outside.pop()
+    } else {
+      const { rest, opens, follows } = behindReservedWords(part.words)
+      branches = Math.max(0, branches + opens)
+      followed &&= follows
+      const step = afterCommand(rest, part.here, folder)
+      commits.push(...step.commits.map((commit) => (followed ? commit : UNKNOWN)))
+      folder = step.folder !== folder && branches > 0 ? UNKNOWN : step.folder
     }
+    before = part
   }
-  return undefined
+  return commits
 }
 
-// The folder the command's commit runs in when the command itself moves there (`git -C dir commit`,
-// `cd dir && git commit`), as written: absolute, `~/...`, or relative to the session folder.
-// null when the commit runs in the session folder, or in one only known when the command runs.
-export function commitDirectory(command = '') {
-  const folder = firstCommitFolder(command, null)
-  if (folder === undefined || folder === UNKNOWN) return null
-  return folder
+// Where the commits of `command` run.
+// - `named`: each folder the command itself moves to (`git -C dir commit`, `cd dir && git commit`),
+//   as written: absolute, `~/...`, or relative to the session folder.
+// - `session`: a commit runs in the session folder.
+// - `unknown`: a commit runs in a folder that is only known once the command runs.
+export function commitFolders(command = '') {
+  const commits = commitsIn(command, null)
+  return {
+    named: [...new Set(commits.filter((folder) => typeof folder === 'string'))],
+    session: commits.includes(null),
+    unknown: commits.includes(UNKNOWN),
+  }
 }
 
 // `~` and `~/...` spelled out with the home folder; null when the home folder is not known.

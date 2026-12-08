@@ -1,5 +1,5 @@
 import {
-  commitDirectory,
+  commitFolders,
   describeHits,
   evasionsInDiff,
   evasionsInToolCall,
@@ -35,12 +35,31 @@ const bypassMessage = (id) =>
     'If a hook is slow because it checks the whole repo, change it to check only the changed files instead of skipping it.',
   ].join('\n')
 
-// The folder the commit runs in when the command moves there itself (`git -C dir commit`,
-// `cd dir && git commit`); null when it names none.
-async function commitFolder($, command) {
-  const directory = commitDirectory(command)
-  if (!directory?.startsWith('~')) return directory
-  return inHome(directory, await $.env.get('HOME'))
+// A commit in a folder the guard cannot read first is refused, with the spelling it can read.
+// Letting it pass would commit lines nobody looked at.
+const UNKNOWN_FOLDER_MESSAGE = [
+  'lint-guard: cannot tell which folder this commit runs in, so its diff cannot be read before it.',
+  'Write the folder as plain text, in a command of its own: `git -C <path> commit ...` or `cd <path> && git commit ...`.',
+  'A variable, a substitution, `cd -`, `popd`, `~` with no home folder, a move inside `if` or a loop, `case`, a function, or a here-document that holds the commit hides the folder.',
+].join('\n')
+
+// The evasions a diff adds, with the folder they are in when the command names one: the session
+// folder is read for every commit, so its lines can block a commit that runs elsewhere.
+const evasionDenial = (hits, where) =>
+  [EVASION_MESSAGE, ...(where === null ? [] : [`In ${where}:`]), describeHits(hits)].join('\n')
+
+// Where the command's commits run, as commitFolders reads them, with `~` spelled out. A folder
+// under `~` is unknown when the home folder is.
+async function commitTargets($, command) {
+  const folders = commitFolders(command)
+  if (!folders.named.some((folder) => folder.startsWith('~'))) return folders
+  const home = await $.env.get('HOME')
+  const spelled = folders.named.map((folder) => inHome(folder, home))
+  return {
+    ...folders,
+    named: spelled.filter((folder) => folder !== null),
+    unknown: folders.unknown || spelled.includes(null),
+  }
 }
 
 // What the commit would add in `folder` (null: the session folder), as one diff.
@@ -49,11 +68,11 @@ async function diffBeforeCommit($, command, folder) {
   return stagesInSameCommand(command) ? `${diff}\n${await untrackedAsDiff($, folder)}` : diff
 }
 
-// A commit in a folder the command names cannot land in a session folder that holds no repository,
-// so a diff git cannot read there is no reason to refuse it. The named folder is read by
-// guardAllowedCommit.
-async function landsOnlyElsewhere($, command) {
-  if (commitDirectory(command) === null) return false
+// A command whose commits all name their folder cannot land in a session folder that holds no
+// repository, so a diff git cannot read there is no reason to refuse it. The named folders are read
+// by guardAllowedCommit.
+async function landsOnlyElsewhere($, folders) {
+  if (folders.session || folders.named.length === 0) return false
   const inside = await $.process.run(['git', 'rev-parse', '--is-inside-work-tree'])
   return inside.exitCode !== 0
 }
@@ -92,6 +111,29 @@ async function untrackedAsDiff($, folder) {
   return parts.join('\n')
 }
 
+// Why a commit is refused before the call is allowed, or null. No git runs for a folder that is
+// only known once the command runs. The session folder is read for every other commit, whatever
+// folder the command names: a `cd` the shell skips (`false && cd dir; git commit`) leaves the
+// commit here.
+async function sessionCommitDenial($, command) {
+  const folders = await commitTargets($, command)
+  if (folders.unknown) return UNKNOWN_FOLDER_MESSAGE
+  const elsewhere = folders.named.length > 0
+  let diff = ''
+  try {
+    diff = await diffBeforeCommit($, command, null)
+  } catch (error) {
+    if (!(await landsOnlyElsewhere($, folders))) {
+      return `lint-guard: cannot inspect the diff ${elsewhere ? 'in the session folder ' : ''}before commit (${
+        error.message
+      })`
+    }
+  }
+  const committed = evasionsInDiff(diff)
+  if (committed.length === 0) return null
+  return evasionDenial(committed, elsewhere ? 'the session folder, which is read for every commit' : null)
+}
+
 async function guardToolCall($, e, next) {
   const hits = evasionsInToolCall(e)
   if (hits.length > 0) return { deny: `${EVASION_MESSAGE}\n${describeHits(hits)}` }
@@ -100,19 +142,9 @@ async function guardToolCall($, e, next) {
   const bypass = e.tool === 'Bash' ? hookBypass(e.command) : null
   if (bypass) return { deny: bypassMessage(bypass) }
 
-  // The session folder is read for every commit, whatever folder the command names: a `cd` the
-  // shell skips (`false && cd dir; git commit`) leaves the commit here.
   if (e.tool === 'Bash' && isGitCommit(e.command)) {
-    let diff = ''
-    try {
-      diff = await diffBeforeCommit($, e.command, null)
-    } catch (error) {
-      if (!(await landsOnlyElsewhere($, e.command))) {
-        return { deny: `lint-guard: cannot inspect the diff before commit (${error.message})` }
-      }
-    }
-    const committed = evasionsInDiff(diff)
-    if (committed.length > 0) return { deny: `${EVASION_MESSAGE}\n${describeHits(committed)}` }
+    const denied = await sessionCommitDenial($, e.command)
+    if (denied) return { deny: denied }
   }
   const result = await next(e)
   if (!EDIT_TOOLS.has(e.tool)) return result
@@ -123,22 +155,24 @@ async function guardToolCall($, e, next) {
   return withLintFeedback($, e, result)
 }
 
-// The folder a command names for its commit is read here, when the call has been allowed and is
+// Each folder a command names for a commit is read here, when the call has been allowed and is
 // about to run, and not before: git would run in a folder the session did not start in, and a
 // repository's own configuration can make git run programs. Once the call is allowed, the command
 // runs git there anyway.
 async function guardAllowedCommit($, e, next) {
   if (!isGitCommit(e.command)) return next(e)
-  const folder = await commitFolder($, e.command)
-  if (folder === null) return next(e)
-  let diff
-  try {
-    diff = await diffBeforeCommit($, e.command, folder)
-  } catch (error) {
-    return { deny: `lint-guard: cannot inspect the diff in ${folder} before commit (${error.message})` }
+  const folders = await commitTargets($, e.command)
+  if (folders.unknown) return { deny: UNKNOWN_FOLDER_MESSAGE }
+  for (const folder of folders.named) {
+    let diff
+    try {
+      diff = await diffBeforeCommit($, e.command, folder)
+    } catch (error) {
+      return { deny: `lint-guard: cannot inspect the diff in ${folder} before commit (${error.message})` }
+    }
+    const committed = evasionsInDiff(diff)
+    if (committed.length > 0) return { deny: evasionDenial(committed, folder) }
   }
-  const committed = evasionsInDiff(diff)
-  if (committed.length > 0) return { deny: `${EVASION_MESSAGE}\n${describeHits(committed)}` }
   return next(e)
 }
 

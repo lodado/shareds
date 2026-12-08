@@ -281,31 +281,39 @@ test('hunk counts keep removed lines and a /dev/null look-alike inside their hun
   assert.deepEqual(evasionsInDiff(diff).map((hit) => [hit.file, hit.line]), [['src/a.ts', 5]])
 })
 
-test('[R5] commitDirectory names the folder the commit runs in', async () => {
-  const { commitDirectory } = await import('./detect.js')
-  for (const [command, directory] of [
-    ['git commit -m x', null],
-    ['git -C /other/repo commit -m x', '/other/repo'],
-    ['git -C "/other repo" commit -m x', '/other repo'],
-    ["git -C '/other repo' commit -m x", '/other repo'],
-    ['FOO=1 git -C /other/repo commit -m x', '/other/repo'],
-    ['cd /other/repo && git commit -m x', '/other/repo'],
-    ['cd /other/repo; git add . && git commit -m x', '/other/repo'],
-    ['pushd /other/repo && git commit -m x', '/other/repo'],
-    ['cd ~/work/repo && git commit -m x', '~/work/repo'],
-    ["sh -c 'cd /other/repo && git commit -m x'", '/other/repo'],
+// Where the commits of a command run, as one list: 'session' for the session folder, each folder the
+// command names, and 'unknown' when a folder is only known once the command runs.
+const SESSION = 'session'
+const UNKNOWN = 'unknown'
+async function commitsOf(command) {
+  const { commitFolders } = await import('./detect.js')
+  const { named, session, unknown } = commitFolders(command)
+  return [...(session ? [SESSION] : []), ...named, ...(unknown ? [UNKNOWN] : [])]
+}
+
+test('[R5] commitFolders names the folder the commit runs in', async () => {
+  for (const [command, folders] of [
+    ['git commit -m x', [SESSION]],
+    ['git -C /other/repo commit -m x', ['/other/repo']],
+    ['git -C "/other repo" commit -m x', ['/other repo']],
+    ["git -C '/other repo' commit -m x", ['/other repo']],
+    ['FOO=1 git -C /other/repo commit -m x', ['/other/repo']],
+    ['cd /other/repo && git commit -m x', ['/other/repo']],
+    ['cd /other/repo; git add . && git commit -m x', ['/other/repo']],
+    ['pushd /other/repo && git commit -m x', ['/other/repo']],
+    ['cd ~/work/repo && git commit -m x', ['~/work/repo']],
+    ["sh -c 'cd /other/repo && git commit -m x'", ['/other/repo']],
     // A relative move is taken from the folder before it; an absolute one replaces it.
-    ['cd /other && cd repo && git commit -m x', '/other/repo'],
-    ['cd /other && git -C repo commit -m x', '/other/repo'],
-    ['cd /first && cd /second && git commit -m x', '/second'],
-    ['(cd packages/app && git commit -m x)', 'packages/app'],
+    ['cd /other && cd repo && git commit -m x', ['/other/repo']],
+    ['cd /other && git -C repo commit -m x', ['/other/repo']],
+    ['cd /first && cd /second && git commit -m x', ['/second']],
+    ['(cd packages/app && git commit -m x)', ['packages/app']],
   ]) {
-    assert.equal(commitDirectory(command), directory, command)
+    assert.deepEqual(await commitsOf(command), folders, command)
   }
 })
 
-test('[R5] commitDirectory ignores a move that does not reach the commit', async () => {
-  const { commitDirectory } = await import('./detect.js')
+test('[R5] commitFolders ignores a move that does not reach the commit', async () => {
   for (const command of [
     // The subshell ends before the commit, so the commit runs in the session folder.
     '(cd /other/repo && git status); git commit -m x',
@@ -313,14 +321,24 @@ test('[R5] commitDirectory ignores a move that does not reach the commit', async
     'git -C /other/repo log --oneline; git commit -m x',
     // Text inside the commit message.
     'git commit -m "cd /elsewhere first"',
-    'git log --oneline',
   ]) {
-    assert.equal(commitDirectory(command), null, command)
+    assert.deepEqual(await commitsOf(command), [SESSION], command)
+  }
+  assert.deepEqual(await commitsOf('git log --oneline'), [])
+})
+
+test('[R5] commitFolders names every commit of a command', async () => {
+  for (const [command, folders] of [
+    ['git commit -m a; cd /b && git commit -m b', [SESSION, '/b']],
+    ['git -C /a commit -m a && git -C /b commit -m b', ['/a', '/b']],
+    ['cd /a && git commit -m a && git commit --amend --no-edit', ['/a']],
+    ["cd /a && git commit -m a; sh -c 'cd /b && git commit -m b'; git commit -m c", ['/a', '/b']],
+  ]) {
+    assert.deepEqual(await commitsOf(command), folders, command)
   }
 })
 
-test('[R5] commitDirectory gives the session folder for a folder computed at run time', async () => {
-  const { commitDirectory } = await import('./detect.js')
+test('[R5] commitFolders says so when a folder is only known once the command runs', async () => {
   for (const command of [
     'cd "$REPO" && git commit -m x',
     'git -C $REPO commit -m x',
@@ -331,42 +349,110 @@ test('[R5] commitDirectory gives the session folder for a folder computed at run
     'cd /other/repo && cd - && git commit -m x',
     'pushd /other/repo && popd && git commit -m x',
   ]) {
-    assert.equal(commitDirectory(command), null, command)
+    assert.deepEqual(await commitsOf(command), [UNKNOWN], command)
   }
+  // The commit before the move is still known.
+  assert.deepEqual(await commitsOf('git commit -m a; cd "$REPO" && git commit -m b'), [SESSION, UNKNOWN])
 })
 
-test('[R5] commitDirectory reads quotes as the shell does', async () => {
-  const { commitDirectory } = await import('./detect.js')
-  for (const [command, directory] of [
+test('[R5] commitFolders reads quotes as the shell does', async () => {
+  for (const [command, folders] of [
     // A separator inside quotes does not start a command.
-    ['echo "done; cd /elsewhere" && git commit -m x', null],
-    ['cd /other/repo && git commit -m "fix (cd /elsewhere) && more"', '/other/repo'],
+    ['echo "done; cd /elsewhere" && git commit -m x', [SESSION]],
+    ['cd /other/repo && git commit -m "fix (cd /elsewhere) && more"', ['/other/repo']],
     // Single quotes keep `$` literal, so the folder is known.
-    ["cd '/odd/$name' && git commit -m x", '/odd/$name'],
-    ['cd /other\\ repo && git commit -m x', '/other repo'],
+    ["cd '/odd/$name' && git commit -m x", ['/odd/$name']],
+    ['cd /other\\ repo && git commit -m x', ['/other repo']],
     // A substitution elsewhere in the command leaves the folder known.
-    ['echo $(date) && cd /other/repo && git commit -m x', '/other/repo'],
-    ['cd /other/repo && git commit -m "$(cat <<\'EOF\'\nfeat: x\nEOF\n)"', '/other/repo'],
+    ['echo $(date) && cd /other/repo && git commit -m x', ['/other/repo']],
+    ['cd /other/repo && git commit -m "$(cat <<\'EOF\'\nfeat: x\nEOF\n)"', ['/other/repo']],
   ]) {
-    assert.equal(commitDirectory(command), directory, command)
+    assert.deepEqual(await commitsOf(command), folders, command)
   }
 })
 
-test('[R5] commitDirectory does not read a comment or a here-document as commands', async () => {
-  const { commitDirectory } = await import('./detect.js')
-  for (const [command, directory] of [
+test('[R5] commitFolders does not read a comment or a here-document as commands', async () => {
+  for (const [command, folders] of [
     // The rest of the line after `#` never runs.
-    [': # note ; cd /elsewhere\ngit commit -m x', null],
-    ['# cd /elsewhere\ncd /other/repo && git commit -m x', '/other/repo'],
+    [': # note ; cd /elsewhere\ngit commit -m x', [SESSION]],
+    ['# cd /elsewhere\ncd /other/repo && git commit -m x', ['/other/repo']],
     // `#` inside a word is not a comment.
-    ['cd /other/repo#1 && git commit -m x', '/other/repo#1'],
-    // A here-document's lines are text for the command above them. Once one is seen the folder is not guessed.
-    ["cat > run.sh <<'EOF'\ncd /srv/app\nEOF\ngit add . && git commit -m x", null],
-    ['cat <<EOF\ncd /srv/app\nEOF\ncd /other/repo && git commit -m x', null],
-    // The commit's own here-document comes after the commit is found.
-    ["cd /other/repo && git commit -F - <<'EOF'\nfeat: x\nEOF", '/other/repo'],
+    ['cd /other/repo#1 && git commit -m x', ['/other/repo#1']],
+    // A here-document's lines are text for the command above them, and the walk goes on after them.
+    ["cat > run.sh <<'EOF'\ncd /srv/app\nEOF\ngit add . && git commit -m x", [SESSION]],
+    ['cat <<EOF\ncd /srv/app\nEOF\ncd /other/repo && git commit -m x', ['/other/repo']],
+    ['cat <<-EOF\n\tcd /srv/app\n\tEOF\ngit commit -m x', [SESSION]],
+    // The commit's own here-document is its message, whatever the message says.
+    ["cd /other/repo && git commit -F - <<'EOF'\nfeat: x\nEOF", ['/other/repo']],
+    ["git commit -F - <<'EOF'\nfeat: x\n\ncd /tmp && git commit is what it ran\nEOF", [SESSION]],
+    ["git commit -F - <<'EOF'\nfeat: x\nEOF\ncd /b && git commit -m second", [SESSION, '/b']],
+    // `<<<` is a here-string: it has no lines of its own. `<<` inside quotes is text.
+    ['cat <<< "x"\ncd /other/repo && git commit -m x', ['/other/repo']],
+    ['git commit -m "a << b"\ncd /b && git commit -m x', [SESSION, '/b']],
+    // The word that ends it may come after a blank, and `<<- ` keeps its tabs rule.
+    ['cat << EOF\ncd /srv/app\nEOF\ngit commit -m x', [SESSION]],
+    ['cat <<- EOF\n\tcd /srv/app\n\tEOF\ngit commit -m x', [SESSION]],
+    // Handed to one command of a pipeline, the lines are still its text.
+    ["cat <<'EOF' | git commit -F -\nfeat: x\nEOF", [SESSION]],
+    // A quoted pull request body that starts a line with the words is no commit in any folder.
+    ['gh pr create --body "$(cat <<\'EOF\'\ngit commit now names its folder\nEOF\n)"', []],
   ]) {
-    assert.equal(commitDirectory(command), directory, command)
+    assert.deepEqual(await commitsOf(command), folders, command)
+  }
+})
+
+test('[R5] commitFolders does not guess past a here-document it cannot follow', async () => {
+  for (const [command, folders] of [
+    // The lines may be a script: a shell runs them.
+    ["bash <<'EOF'\ncd /b && git commit -m x\nEOF", [UNKNOWN]],
+    // A file that holds a commit command is not a commit, but the walk cannot tell it from a script.
+    ["cat > run.sh <<'EOF'\ngit commit -m x\nEOF\ngit add . && git commit -m y", [SESSION, UNKNOWN]],
+    ["cat <<'EOF' | sh\ncd /b && git commit -m x\nEOF", [UNKNOWN]],
+    // Never closed: the rest of the command is its lines.
+    ['cat <<EOF\ncd /b && git commit -m x', [UNKNOWN]],
+  ]) {
+    assert.deepEqual(await commitsOf(command), folders, command)
+  }
+})
+
+test('[R5] commitFolders follows a group and stays honest inside a branch or a loop', async () => {
+  for (const [command, folders] of [
+    // A group runs its commands in order, in the same shell.
+    ['{ cd /b; git commit -m x; }', ['/b']],
+    ['! git commit -m x', [SESSION]],
+    // No move inside the branch or the loop: the folder is the one before it.
+    ['if test -f x; then git commit -m x; fi', [SESSION]],
+    ['cd /b && if test -f x; then git commit -m x; else git commit -m y; fi', ['/b']],
+    ['for f in a b; do echo $f; done; git commit -m x', [SESSION]],
+    ['while read -r line; do git commit -m "$line"; done', [SESSION]],
+    // A move inside one may not happen, so the folder after it is not known.
+    ['if cd /b; then git commit -m x; fi', [UNKNOWN]],
+    ['if test -d /b; then cd /b; fi; git commit -m x', [UNKNOWN]],
+    ['for d in /a /b; do (cd /x && git commit -m x); done', [UNKNOWN]],
+    // A subshell inside a loop still ends: the commit after the loop is known again.
+    ['for d in /a /b; do (cd /x && git status); done; git commit -m x', [SESSION]],
+    // The `)` of a case pattern is not the end of a subshell: nothing after `case` is trusted.
+    ['case $x in a) cd /b ;; esac; git commit -m x', [UNKNOWN]],
+    // A function runs where it is called, not where it is written.
+    ['commit() { git commit -m x; }; cd /b && commit', [UNKNOWN]],
+    ['function go { cd /b; }; go; git commit -m x', [UNKNOWN]],
+  ]) {
+    assert.deepEqual(await commitsOf(command), folders, command)
+  }
+})
+
+test('[R5] a commit behind a shell keyword or a login shell is still a commit', () => {
+  for (const command of [
+    'if cd /b; then git commit -m x; fi',
+    'for d in a b; do git commit -m x; done',
+    '{ git commit -m x; }',
+    '! git commit -m x',
+    'bash -lc "git commit -m x"',
+  ]) {
+    assert.equal(isGitCommit(command), true, command)
+  }
+  for (const command of ['if test -f commit; then git status; fi', "echo 'then git commit'"]) {
+    assert.equal(isGitCommit(command), false, command)
   }
 })
 
@@ -376,6 +462,6 @@ test('[R5] inHome spells out the home folder', async () => {
   assert.equal(inHome('~', '/Users/u'), '/Users/u')
   assert.equal(inHome('/other/repo', '/Users/u'), '/other/repo')
   assert.equal(inHome('packages/app', undefined), 'packages/app')
-  // Without a home folder the guard falls back to the session folder.
+  // Without a home folder the folder is not known.
   assert.equal(inHome('~/work/repo', undefined), null)
 })
