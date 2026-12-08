@@ -399,6 +399,8 @@ function hereDocumentLines(command, from, { ends, tabs }) {
 // - `runs`: the commands the shell runs to compute it.
 function shellWord(raw) {
   const word = { text: '', computed: false, quoted: false, splits: false, runs: [] }
+  // The pieces side by side: a substitution may hold quotes of its own (`"$(cd "$dir" && ...)"`),
+  // which this reading takes for the end of one piece and the start of the next.
   let live = ''
   for (const { groups } of raw.matchAll(WORD_PIECE)) {
     const piece = wordPiece(groups)
@@ -417,13 +419,21 @@ function shellWord(raw) {
 // behind it.
 const withoutExpansion = (text) => text.replace(/[$`\\]/g, '')
 
+// A character behind a backslash, or a run between two backticks.
+const TICKED_RUN = /\\.|`(?:\\.|[^`\\])*`/gs
+const quoteBehindBackslash = (pair, next) => (next === '"' ? next : pair)
+// The text inside double quotes as the shell reads its backticked runs: there it drops the
+// backslash before a double quote. Every other backslash stays for the shell that reads the run.
+const withQuotesInRuns = (double) =>
+  double.replace(TICKED_RUN, (run) => (run.startsWith('\\') ? run : run.replace(/\\(.)/gs, quoteBehindBackslash)))
+
 // One piece of a word: its text as the shell passes it on, and its `live` text, where the shell
 // expands every `$` and backtick that no backslash stands before. Single quotes and a backslash
 // outside quotes make text of everything. Double quotes and backticks keep their backslashes: the
 // shell that reads them decides what each one shields.
 function wordPiece({ single, double, ticked, escaped, plain }) {
   if (single !== undefined) return { text: single, live: withoutExpansion(single) }
-  if (double !== undefined) return { text: double.replace(/\\(.)/gs, '$1'), live: double }
+  if (double !== undefined) return { text: double.replace(/\\(.)/gs, '$1'), live: withQuotesInRuns(double) }
   if (ticked !== undefined) return { text: TICK + ticked + TICK, live: TICK + ticked + TICK }
   // A backslash before a line break joins the two lines.
   if (escaped !== undefined) return { text: escaped === '\n' ? '' : escaped, live: withoutExpansion(escaped) }

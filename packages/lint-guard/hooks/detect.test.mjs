@@ -568,6 +568,10 @@ test('[R5] commitFolders follows a command substitution in quotes or backticks',
     // Backticks inside backticks are written with a backslash, and run like any other.
     ['echo `echo \\`cd /x; git commit -m y\\``', ['/x']],
     ['echo "`echo \\`cd /x; git commit -m y\\``"', ['/x']],
+    // Inside double quotes the shell drops the backslash before a quote in a backticked run too.
+    ['echo "`cd \\"/x\\" && git commit -m y`"', ['/x']],
+    // Outside double quotes that backslash stays, and the quote behind it is part of the name.
+    ['echo `cd \\"/x\\" && git commit -m y`', ['"/x"']],
     // A backslash that is text escapes nothing behind it: from single quotes, or doubled.
     ["echo '\\'\"$(git -C /x commit -m y)\"", ['/x']],
     ['echo \\\\"$(git -C /x commit -m y)"', ['/x']],
