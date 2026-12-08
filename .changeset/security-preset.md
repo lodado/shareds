@@ -1,5 +1,5 @@
 ---
-'@lodado/eslint-config': minor
+'@lodado/eslint-config': major
 ---
 
 New opt-in preset `@lodado/eslint-config/security`. The security checks sat in `quality`, `ai` and `design`, so a repo that wanted path-traversal or SSRF checks had to take the design-token rules with them. The preset gathers them and adds two kinds no preset reported:

@@ -1,7 +1,9 @@
 ---
-'@lodado/eslint-config': minor
+'@lodado/eslint-config': major
 '@lodado/eslint-plugin-local-rules': minor
 ---
+
+This is a major release of `@lodado/eslint-config`, as 2.0.0 was: presets a repo already has on report new errors, and two warnings now fail the lint.
 
 Two local rules fail the lint instead of warning: `require-effect-annotation` and `no-complex-ternary`. A warning does not fail a run, so it was printed on every run and never fixed; `no-complex-ternary` alone was 1,096 of 5,905 CLI rows in a 30-day sample.
 

@@ -52,7 +52,8 @@ const KEY_SHAPES = {
   'Stripe live key': String.raw`\b[sr]k_live_[0-9a-zA-Z]{16,}`,
   'GitHub token': String.raw`\bgh[pousr]_[0-9a-zA-Z]{36,}|\bgithub_pat_[0-9a-zA-Z_]{22,}`,
   'Google API key': String.raw`\bAIza[0-9A-Za-z_-]{35}`,
-  'Anthropic or OpenAI key': String.raw`\bsk-(?:ant|proj)-[0-9a-zA-Z_-]{20,}`,
+  // Named prefixes, and the older form with no prefix, told by the marker in its middle.
+  'Anthropic or OpenAI key': String.raw`\bsk-(?:ant|proj|svcacct|admin)-[0-9a-zA-Z_-]{20,}|\bsk-[0-9a-zA-Z]{20}T3BlbkFJ[0-9a-zA-Z]{20}`,
   'npm token': String.raw`\bnpm_[0-9a-zA-Z]{36}`,
   'Private key': '-----BEGIN (?:ENCRYPTED )?PRIVATE KEY-----',
 }

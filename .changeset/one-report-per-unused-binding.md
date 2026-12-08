@@ -1,5 +1,5 @@
 ---
-'@lodado/eslint-config': minor
+'@lodado/eslint-config': major
 ---
 
 One defect, one report, for three pairs that reported twice:

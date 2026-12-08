@@ -155,7 +155,7 @@ The file stores a count per (file, rule), so a fix and a regression of the same 
 in the same file cancel out - prune regularly. IDEs apply the file automatically on
 ESLint 10.1+.
 
-The same file absorbs a release that turns a warning into an error. 2.3.0 does that for
+The same file absorbs a release that turns a warning into an error. 3.0.0 does that for
 `require-effect-annotation` and `no-complex-ternary`, because a warning is printed on every
 run and never fixed. Record what the two rules already report, one rule at a time:
 
@@ -467,7 +467,7 @@ pnpm add -D @deslint/eslint-plugin
 
 `@deslint/eslint-plugin` judges the axis the other presets leave alone: whether
 generated markup escapes the design system instead of using it. Its security rules are in
-`security` since 2.3.0; a repo that relied on `design` for them adds that preset.
+`security` since 3.0.0; a repo that relied on `design` for them adds that preset.
 
 | Rule                                                                                                                                                                                              | Severity | What it catches                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------- |
