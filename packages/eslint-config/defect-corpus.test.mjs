@@ -71,6 +71,12 @@ const CASES = [
   ['a select hiding two fixed choices', 'src/components/Billing.tsx', 'export function Billing(): React.ReactNode {\n  return <label>Billing<select name="period"><option value="m">Monthly</option><option value="y">Yearly</option></select></label>\n}\n', '@lodado/local-rules/prefer-radio-for-few-options'],
   ['a confirmation dialog inside an edit dialog', 'src/components/EditProject.tsx', component('  return <Dialog><AlertDialog /></Dialog>', "import { AlertDialog, Dialog } from '@/shared/ui'\n\n"), '@lodado/local-rules/no-nested-dialog'],
   ['a hover style whose focus style removes the outline', 'src/components/Save.tsx', 'export function Save(): React.ReactNode {\n  return <button type="button" className="hover:bg-slate-100 focus:outline-none">Save</button>\n}\n', '@lodado/local-rules/interaction-hover-needs-focus'],
+  ['an import nothing reads', 'src/lib/total.ts', "import { helper } from './helper'\n\nexport const value = 1\n", 'unused-imports/no-unused-imports'],
+  ['an import nothing reads, in a script', 'src/lib/total.mjs', "import { helper } from './helper.mjs'\n\nexport const value = 1\n", 'unused-imports/no-unused-imports'],
+  ['a local nothing reads, in a script', 'src/lib/total.mjs', 'export function total() {\n  const unused = 1\n  return 2\n}\n', 'unused-imports/no-unused-vars'],
+  ['a call result nothing reads', 'src/lib/total.ts', 'export function total(read: () => number): number {\n  const unused = read()\n  return 2\n}\n', 'unused-imports/no-unused-vars'],
+  ['a value overwritten before it is read', 'src/lib/total.ts', 'export function total(read: () => number): number {\n  let sum = read()\n  sum = 2\n  return sum\n}\n', 'no-useless-assignment'],
+  ['a first value every branch replaces', 'src/lib/label.ts', "export function label(flag: boolean): string {\n  let text = ''\n  if (flag) {\n    text = 'a'\n  }\n  else {\n    text = 'b'\n  }\n  return text\n}\n", 'no-useless-assignment'],
 ]
 
 for (const [label, presets] of Object.entries(linters)) {
@@ -83,19 +89,24 @@ for (const [label, presets] of Object.entries(linters)) {
   })
 }
 
-test('typed corpus defects report once, from strict-types', async () => {
-  const fixture = path.join(cwd, 'strict-types-fixture/sample.ts')
-  const eslint = new ESLint({ cwd, overrideConfigFile: true, overrideConfig: [...base, ...quality, ...strictTypes] })
-  const cases = [
-    ['an assertion laundered through unknown', 'interface Item { id: string }\nexport function read(value: unknown): Item {\n  return value as Item\n}\n', 'ts/no-unsafe-type-assertion'],
-    ['a non-null assertion', 'export function find(items: string[]): string {\n  return items.find((item) => item.length > 1)!\n}\n', 'ts/no-non-null-assertion'],
-    ['an explicit any', 'export function keep(value: any): unknown {\n  return value\n}\n', 'ts/no-explicit-any'],
-  ]
-  for (const [what, code, owner] of cases) {
-    const [result] = await eslint.lintText(code, { filePath: fixture })
-    assert.deepEqual(result.messages.map((message) => message.ruleId ?? message.message), [owner], what)
-  }
-})
+const TYPED_CASES = [
+  ['an assertion laundered through unknown', 'interface Item { id: string }\nexport function read(value: unknown): Item {\n  return value as Item\n}\n', 'ts/no-unsafe-type-assertion'],
+  ['a non-null assertion', 'export function find(items: string[]): string {\n  return items.find((item) => item.length > 1)!\n}\n', 'ts/no-non-null-assertion'],
+  ['an explicit any', 'export function keep(value: any): unknown {\n  return value\n}\n', 'ts/no-explicit-any'],
+  ['a comparison the type rules out', 'export function missing(value: string): boolean {\n  return value === undefined\n}\n', 'ts/no-unnecessary-condition'],
+]
+const typedOrders = { 'quality first': [...quality, ...strictTypes], 'strict-types first': [...strictTypes, ...quality] }
+
+for (const [label, presets] of Object.entries(typedOrders)) {
+  test(`typed corpus defects report once, from strict-types (${label})`, async () => {
+    const fixture = path.join(cwd, 'strict-types-fixture/sample.ts')
+    const eslint = new ESLint({ cwd, overrideConfigFile: true, overrideConfig: [...base, ...presets] })
+    for (const [what, code, owner] of TYPED_CASES) {
+      const [result] = await eslint.lintText(code, { filePath: fixture })
+      assert.deepEqual(result.messages.map((message) => message.ruleId ?? message.message), [owner], what)
+    }
+  })
+}
 
 // The preset reads the start folder when the config loads, so only a CLI started there shows it.
 test('a typed defect reports the same wherever ESLint starts', () => {

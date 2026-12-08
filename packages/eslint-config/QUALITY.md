@@ -20,11 +20,14 @@ JS/TS 파일에만 적용하며 Markdown 코드 블록과 JSON·YAML은 제외�
 같은 방식으로 base의 core·regexp·unused-vars·`test/` 규칙과 같은 결함을 보는 SonarJS 규칙은 끈다.
 `code-eval`(`no-eval`), `no-identical-expressions`(`no-self-compare`), `no-primitive-wrappers`,
 `constructor-for-side-effects`, `array-callback-without-return`, `prefer-default-last`, 정규식 규칙 5개,
-`no-unused-function-argument`, `no-exclusive-tests`, `no-duplicate-test-title`이 여기에 해당하며,
+`no-unused-function-argument`, `unused-import`, `no-exclusive-tests`, `no-duplicate-test-title`이 여기에 해당하며,
 `quality.js`의 각 줄에 담당 규칙을 적어 둔다. `no-reference-error`도 끈다. 선언하지 않은 이름은
 JS에서는 base `no-undef`, TS에서는 tsc가 담당하며, 이 규칙은 `React.ReactNode` 같은 전역 타입
 네임스페이스를 오탐했다. 복잡도는 `cognitive-complexity` 하나로 본다. `cyclomatic-complexity`는
 같은 함수를 거의 항상 함께 보고해 끈다.
+`no-dead-store`도 끈다. 읽지 않는 변수는 base의 `unused-imports/no-unused-vars`가 이미 보고해서
+같은 변수가 두 번 찍혔다. 읽기 전에 덮어쓴 값은 ESLint 코어 `no-useless-assignment`를 error로 켜서
+본다. 이 규칙은 읽지 않는 변수를 보고하지 않아서 겹치지 않는다.
 
 ## 다른 프리셋의 중복·과잉 검사
 
@@ -37,6 +40,8 @@ JS에서는 base `no-undef`, TS에서는 tsc가 담당하며, 이 규칙은 `Rea
   쓰지 않는 레포는 해당 규칙을 다시 켠다.
 - `ai` preset을 켜면 비밀값과 SQL 문자열 결합은 `ai-guard`가 담당하고 `no-hardcoded-passwords`,
   `no-hardcoded-secrets`, `sql-queries`는 꺼진다. `ai`는 `quality` 뒤에 펼친다.
+- 타입이 배제한 비교(`string` 값을 `undefined`와 비교)는 `strict-types`의 `ts/no-unnecessary-condition`이
+  담당하고 `different-types-comparison`은 끈다. 타입이 아예 겹치지 않는 비교는 tsc가 거부한다.
 - 버튼의 `type` 누락 검사는 유지한다. 타입 검사가 버튼의 기본 submit 동작을 막아주지는 않는다.
 - 루트 설정에서 `react-perf`를 제거했다. 인라인 함수·객체라는 이유만으로 메모이제이션을 강제하지 않는다.
 - functional의 기본 범위는 domain·selectors·`*.pure.*`다. 일반 reducer는 제외하고, 명시적인 pure reducer는 계속 검사한다.
@@ -81,7 +86,7 @@ jscpd는 `packages/`의 JS/TS 코드에서 50토큰·5줄 이상인 복제를 �
 
 | 영역               | 대표 활성 규칙                                                                                                                         | 막는 실패                                                                                    |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 분기와 데이터 흐름 | `no-identical-conditions`, `no-duplicated-branches`, `no-invariant-returns`, `no-dead-store`                                           | 복사·붙여넣기로 같아진 조건/분기, 항상 같은 결과, 사용되지 않는 계산                         |
+| 분기와 데이터 흐름 | `no-identical-conditions`, `no-duplicated-branches`, `no-invariant-returns`, 코어 `no-useless-assignment`                              | 복사·붙여넣기로 같아진 조건/분기, 항상 같은 결과, 읽기 전에 덮어쓴 값                        |
 | 반환과 타입        | `function-return-type`, `no-ignored-return`, `null-dereference`, `in-operator-type-error`                                              | 누락된 반환, 호출마다 바뀌는 반환 타입, 무시된 순수 함수 결과, 확정적인 런타임 예외          |
 | 예외와 비동기      | `no-ignored-exceptions`, `no-unthrown-error`, `no-try-promise`, `async-test-assertions`                                                | 삼킨 오류, 생성만 하고 던지지 않은 Error, 잘못된 Promise 예외 처리, await하지 않은 assertion |
 | 테스트 신뢰성      | `no-empty-test-file`, `test-check-exception`                                                                                           | 실행되지 않는 테스트, 이름 충돌, 예외 종류를 확인하지 않는 테스트, 커밋된 디버그 명령        |

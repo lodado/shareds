@@ -458,7 +458,9 @@ error); a CSS or XPath selector that is the only handle carries a described
 `quality` enables SonarJS's recommended flat config plus AI reliability rules documented in
 [`QUALITY.md`](../../../eslint-config/QUALITY.md). It is opt-in because its broad
 code-smell and complexity checks can surface existing debt when first adopted. Where a
-SonarJS rule restates a base, `react` or `testing` rule, it is off and the owner is named.
+SonarJS rule restates a base, `react`, `testing` or `strict-types` rule, it is off and the
+owner is named: an unused import or binding reports once, from `unused-imports/*`, and a value
+replaced before it is read reports from core `no-useless-assignment`, which `quality` turns on.
 Use it with `strict-types`: without type information, `sonarjs/no-implicit-dependencies`
 cannot resolve tsconfig path aliases and reports `@/...` imports.
 

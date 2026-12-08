@@ -45,6 +45,9 @@ export default await antfu(
     // Async and mutation habits that type-check but hide a defect; Antfu registers
     // the unicorn and e18e plugins, this only turns the extra rules on.
     rules: {
+      // unused-imports/no-unused-vars owns a binding nothing reads; Antfu also leaves the core
+      // rule on for JavaScript files, where the two reported one binding twice.
+      'no-unused-vars': 'off',
       'no-nested-ternary': 'error',
       // An empty catch swallows the failure; a comment inside the block is the documented exception.
       'no-empty': ['error', { allowEmptyCatch: false }],

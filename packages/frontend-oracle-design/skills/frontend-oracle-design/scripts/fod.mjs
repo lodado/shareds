@@ -96,7 +96,7 @@ export function check({ root, id }) {
 
 function oracleModel(root, args) {
   const done = spawnSync(process.execPath, [join(HERE, 'oracle-model.mjs'), ...args], { cwd: root, encoding: 'utf8' })
-  let json = null
+  let json
   try {
     json = JSON.parse(done.stdout)
   } catch {
