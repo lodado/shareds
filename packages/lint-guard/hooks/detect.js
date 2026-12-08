@@ -229,6 +229,17 @@ export function isGitCommit(command = '') {
 // `git add . && git commit` stages after the guard runs, so new untracked files must be read too.
 export const stagesInSameCommand = (command = '') => /\bgit\b[^;&|\n]*\badd\b/.test(command)
 
+// One shell word with its quotes: quoted runs, escaped characters and plain text, with no blank
+// space or command separator outside a quote.
+const SHELL_WORD = String.raw`(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\;&|()])+`
+// A comment to the end of its line (`#` where a word would start), one word, a subshell bracket, or a
+// command separator. Blank space and a quote that never closes match nothing.
+const SHELL_TOKEN = new RegExp(
+  String.raw`(?<comment>#[^\n]*)|(?<word>${SHELL_WORD})|(?<bracket>[()])|(?<separator>[;&|\n])`,
+  'gs',
+)
+const WORD_PIECE = /'(?<single>[^']*)'|"(?<double>(?:\\.|[^"\\])*)"|\\(?<escaped>.)|(?<plain>[^'"\\]+)/gs
+
 // A shell command as its simple commands (lists of words) and the subshell brackets around them.
 // Quotes are resolved, so the text of a commit message is one word and never reads as a command.
 // A word that holds `$` or a backtick is `computed`: its value exists only when the command runs.
@@ -240,19 +251,13 @@ function shellParts(command) {
     words = []
   }
   for (const { groups } of command.matchAll(SHELL_TOKEN)) {
-    if (groups.word === undefined) endCommand()
-    else words.push(shellWord(groups.word))
+    if (groups.word !== undefined) words.push(shellWord(groups.word))
+    if (groups.bracket !== undefined || groups.separator !== undefined) endCommand()
     if (groups.bracket !== undefined) parts.push(groups.bracket)
   }
   endCommand()
   return parts
 }
-
-// One word with its quotes, a subshell bracket, or a command separator. Blank space and a quote
-// that never closes match nothing.
-const SHELL_TOKEN =
-  /(?<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\;&|()])+)|(?<bracket>[()])|(?<separator>[;&|\n])/gs
-const WORD_PIECE = /'(?<single>[^']*)'|"(?<double>(?:\\.|[^"\\])*)"|\\(?<escaped>.)|(?<plain>[^'"\\]+)/gs
 
 // A word as the shell passes it on, quotes and backslashes resolved.
 function shellWord(raw) {
@@ -343,7 +348,13 @@ function afterCommand(words, current) {
   const name = words[0]?.text
   if (FOLDER_CHANGERS.has(name)) return { folder: afterFolderChange(words, current) }
   if (name === 'popd') return { folder: UNKNOWN }
-  if (name === 'git') return { folder: current, commit: gitCommitFolder(words, current) }
+  if (name === 'git') {
+    const commit = gitCommitFolder(words, current)
+    if (commit !== undefined) return { folder: current, commit }
+  }
+  // The lines after `<<` are text for this command, and here they would read as commands of their
+  // own. The folder is not guessed from there on.
+  if (words.some((word) => word.text.includes('<<'))) return { folder: UNKNOWN, commit: UNKNOWN }
   const script = SHELLS.has(name) ? shellScript(words) : undefined
   if (script !== undefined) return { folder: current, commit: firstCommitFolder(script, current) }
   return { folder: current }

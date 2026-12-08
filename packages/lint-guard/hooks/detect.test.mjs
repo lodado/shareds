@@ -352,6 +352,24 @@ test('[R5] commitDirectory reads quotes as the shell does', async () => {
   }
 })
 
+test('[R5] commitDirectory does not read a comment or a here-document as commands', async () => {
+  const { commitDirectory } = await import('./detect.js')
+  for (const [command, directory] of [
+    // The rest of the line after `#` never runs.
+    [': # note ; cd /elsewhere\ngit commit -m x', null],
+    ['# cd /elsewhere\ncd /other/repo && git commit -m x', '/other/repo'],
+    // `#` inside a word is not a comment.
+    ['cd /other/repo#1 && git commit -m x', '/other/repo#1'],
+    // A here-document's lines are text for the command above them. Once one is seen the folder is not guessed.
+    ["cat > run.sh <<'EOF'\ncd /srv/app\nEOF\ngit add . && git commit -m x", null],
+    ['cat <<EOF\ncd /srv/app\nEOF\ncd /other/repo && git commit -m x', null],
+    // The commit's own here-document comes after the commit is found.
+    ["cd /other/repo && git commit -F - <<'EOF'\nfeat: x\nEOF", '/other/repo'],
+  ]) {
+    assert.equal(commitDirectory(command), directory, command)
+  }
+})
+
 test('[R5] inHome spells out the home folder', async () => {
   const { inHome } = await import('./detect.js')
   assert.equal(inHome('~/work/repo', '/Users/u'), '/Users/u/work/repo')

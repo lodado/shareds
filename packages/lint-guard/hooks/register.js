@@ -36,11 +36,26 @@ const bypassMessage = (id) =>
   ].join('\n')
 
 // The folder the commit runs in when the command moves there itself (`git -C dir commit`,
-// `cd dir && git commit`); null for the session folder. The diff has to come from that repository.
+// `cd dir && git commit`); null when it names none.
 async function commitFolder($, command) {
   const directory = commitDirectory(command)
   if (!directory?.startsWith('~')) return directory
   return inHome(directory, await $.env.get('HOME'))
+}
+
+// What the commit would add in `folder` (null: the session folder), as one diff.
+async function diffBeforeCommit($, command, folder) {
+  const diff = await diffAgainstHead($, folder)
+  return stagesInSameCommand(command) ? `${diff}\n${await untrackedAsDiff($, folder)}` : diff
+}
+
+// A commit in a folder the command names cannot land in a session folder that holds no repository,
+// so a diff git cannot read there is no reason to refuse it. The named folder is read by
+// guardAllowedCommit.
+async function landsOnlyElsewhere($, command) {
+  if (commitDirectory(command) === null) return false
+  const inside = await $.process.run(['git', 'rev-parse', '--is-inside-work-tree'])
+  return inside.exitCode !== 0
 }
 
 const gitIn = (folder, args) => (folder === null ? ['git', ...args] : ['git', '-C', folder, ...args])
@@ -85,14 +100,16 @@ async function guardToolCall($, e, next) {
   const bypass = e.tool === 'Bash' ? hookBypass(e.command) : null
   if (bypass) return { deny: bypassMessage(bypass) }
 
+  // The session folder is read for every commit, whatever folder the command names: a `cd` the
+  // shell skips (`false && cd dir; git commit`) leaves the commit here.
   if (e.tool === 'Bash' && isGitCommit(e.command)) {
-    let diff
+    let diff = ''
     try {
-      const folder = await commitFolder($, e.command)
-      diff = await diffAgainstHead($, folder)
-      if (stagesInSameCommand(e.command)) diff += `\n${await untrackedAsDiff($, folder)}`
+      diff = await diffBeforeCommit($, e.command, null)
     } catch (error) {
-      return { deny: `lint-guard: cannot inspect the diff before commit (${error.message})` }
+      if (!(await landsOnlyElsewhere($, e.command))) {
+        return { deny: `lint-guard: cannot inspect the diff before commit (${error.message})` }
+      }
     }
     const committed = evasionsInDiff(diff)
     if (committed.length > 0) return { deny: `${EVASION_MESSAGE}\n${describeHits(committed)}` }
@@ -104,6 +121,25 @@ async function guardToolCall($, e, next) {
   const wait = slowTestReason(e)
   if (wait) addNote($, e, `lint-guard: ${wait}. Keep it only when no element, event or barrier marks the moment.`)
   return withLintFeedback($, e, result)
+}
+
+// The folder a command names for its commit is read here, when the call has been allowed and is
+// about to run, and not before: git would run in a folder the session did not start in, and a
+// repository's own configuration can make git run programs. Once the call is allowed, the command
+// runs git there anyway.
+async function guardAllowedCommit($, e, next) {
+  if (!isGitCommit(e.command)) return next(e)
+  const folder = await commitFolder($, e.command)
+  if (folder === null) return next(e)
+  let diff
+  try {
+    diff = await diffBeforeCommit($, e.command, folder)
+  } catch (error) {
+    return { deny: `lint-guard: cannot inspect the diff in ${folder} before commit (${error.message})` }
+  }
+  const committed = evasionsInDiff(diff)
+  if (committed.length > 0) return { deny: `${EVASION_MESSAGE}\n${describeHits(committed)}` }
+  return next(e)
 }
 
 // Queues ESLint findings on the lines this call wrote for what Claude reads back. Never blocks:
@@ -186,6 +222,10 @@ export function register(on) {
   // A throwing hook is skipped by default, which would silently switch the guard off.
   // Fail closed for the calls it guards; other tools are never held up by a guard bug.
   on('tool.call', { tool: ['Edit', 'Write', 'MultiEdit', 'Bash'] }, guardToolCall).catch(async ($, e, next) => {
+    if (next.called) return next(e)
+    return { deny: `lint-guard failed (${next.error.kind}), so this ${e.tool} call was not run` }
+  })
+  on('tool.run', { tool: 'Bash' }, guardAllowedCommit).catch(async ($, e, next) => {
     if (next.called) return next(e)
     return { deny: `lint-guard failed (${next.error.kind}), so this ${e.tool} call was not run` }
   })

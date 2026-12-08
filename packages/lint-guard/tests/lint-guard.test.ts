@@ -207,37 +207,124 @@ test('[R1][R2] held-back and auto-fixable findings are counted beside the ones s
 
 const EVASION_LINE = DIFF_WITH_EVASION.split('\n')[2].slice(1)
 
-test('[R5] git -C reads the diff of the repository the commit runs in', async ($, on) => {
+// A commit in a folder the command names is checked in two steps. Before the call is allowed only the
+// session folder is read, as for any commit. The named folder is read once the call is allowed and is
+// about to run (tool.run): git runs there then anyway.
+const OTHER_REPO_COMMIT = { tool: 'Bash', command: 'git -C /other/repo commit -m "feat: x"' }
+
+test('[R5] a call that is not allowed runs git in the session folder only', async ($, on) => {
   on('tool.call', () => ({ result: 'tool ran' }))
+  on('tool.check', () => ({ decision: 'deny', reason: 'the person said no' }))
+  const seen: string[] = []
+  on('process.run', ($, e) => {
+    seen.push(e.argv.join(' '))
+    return { value: { exitCode: 0, stdout: '', stderr: '' } }
+  })
+  const result = await $.tool.call(OTHER_REPO_COMMIT)
+  expect(result).not.toEqual({ result: 'tool ran' })
+  expect(seen).toEqual(['git diff HEAD -U0 --no-color'])
+})
+
+test('[R5] an allowed call reads the session folder first, then the named folder', async ($, on) => {
+  on('tool.call', () => ({ result: 'tool ran' }))
+  const seen: string[] = []
+  on('process.run', ($, e) => {
+    seen.push(e.argv.join(' '))
+    return { value: { exitCode: 0, stdout: '', stderr: '' } }
+  })
+  expect(await $.tool.call(OTHER_REPO_COMMIT)).toEqual({ result: 'tool ran' })
+  expect(seen).toEqual(['git diff HEAD -U0 --no-color', 'git -C /other/repo diff HEAD -U0 --no-color'])
+})
+
+test('[R5] an evasion in the session folder still denies a commit that names another folder', async ($, on) => {
+  on('tool.call', () => ({ result: 'tool ran' }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: DIFF_WITH_EVASION, stderr: '' } }))
+  const result = await $.tool.call({ tool: 'Bash', command: 'false && cd /other/repo; git commit -m "feat: x"' })
+  expect(result.deny).toContain('src/a.ts:3 as-any')
+})
+
+const NOT_A_REPOSITORY = { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' }
+
+test('[R5] a session folder that is not a repository does not block a commit in a named folder', async ($, on) => {
+  on('tool.call', () => ({ result: 'tool ran' }))
+  on('process.run', ($, e) => ({
+    value: e.argv.includes('/other/repo') ? { exitCode: 0, stdout: '', stderr: '' } : NOT_A_REPOSITORY,
+  }))
+  expect(await $.tool.call(OTHER_REPO_COMMIT)).toEqual({ result: 'tool ran' })
+})
+
+test('[R5] a session folder that is not a repository still blocks a commit that names no folder', async ($, on) => {
+  on('tool.call', () => ({ result: 'tool ran' }))
+  on('process.run', () => ({ value: NOT_A_REPOSITORY }))
+  const result = await $.tool.call({ tool: 'Bash', command: 'git commit -m "feat: x"' })
+  expect(result.deny).toContain('cannot inspect the diff before commit (fatal: not a git repository)')
+})
+
+test('[R5] a session repository whose diff cannot be read denies even with a named folder', async ($, on) => {
+  on('tool.call', () => ({ result: 'tool ran' }))
+  on('process.run', ($, e) => ({
+    value: e.argv.includes('rev-parse') ? { exitCode: 0, stdout: 'true\n', stderr: '' } : { exitCode: 128, stdout: '', stderr: 'fatal: bad index' },
+  }))
+  const result = await $.tool.call(OTHER_REPO_COMMIT)
+  expect(result.deny).toContain('cannot inspect the diff before commit (fatal: bad index)')
+})
+
+test('[R5] once allowed, the diff is read from the folder the commit runs in', async ($, on) => {
+  on('tool.run', () => ({ result: 'tool ran' }))
   const seen: string[] = []
   on('process.run', ($, e) => {
     seen.push(e.argv.join(' '))
     return { value: { exitCode: 0, stdout: e.argv.includes('/other/repo') ? DIFF_WITH_EVASION : '', stderr: '' } }
   })
-  const result = await $.tool.call({ tool: 'Bash', command: 'git -C /other/repo commit -m "feat: x"' })
+  const result = await $.tool.run(OTHER_REPO_COMMIT)
   expect(result.deny).toContain('src/a.ts:3 as-any')
-  expect(seen.every((argv) => argv.includes('/other/repo'))).toBe(true)
+  expect(seen).toEqual(['git -C /other/repo diff HEAD -U0 --no-color'])
 })
 
-test('[R5] cd before the commit: untracked files are read from that repository', async ($, on) => {
-  on('tool.call', () => ({ result: 'tool ran' }))
+test('[R5] once allowed, a clean named folder lets the commit run', async ($, on) => {
+  on('tool.run', () => ({ result: 'tool ran' }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }))
+  expect(await $.tool.run(OTHER_REPO_COMMIT)).toEqual({ result: 'tool ran' })
+})
+
+test('[R5] once allowed, a named folder git cannot read denies the commit', async ($, on) => {
+  on('tool.run', () => ({ result: 'tool ran' }))
+  on('process.run', () => ({ value: NOT_A_REPOSITORY }))
+  const result = await $.tool.run(OTHER_REPO_COMMIT)
+  expect(result.deny).toContain('cannot inspect the diff in /other/repo before commit (fatal: not a git repository)')
+})
+
+test('[R5] once allowed, untracked files are read from the named folder', async ($, on) => {
+  on('tool.run', () => ({ result: 'tool ran' }))
   on('process.run', ($, e) => {
     const listsThere = e.argv.includes('/other/repo') && e.argv.includes('ls-files')
     return { value: { exitCode: 0, stdout: listsThere ? 'src/new.ts\0' : '', stderr: '' } }
   })
   on('fs.read', ($, e) => ({ value: e.path === '/other/repo/src/new.ts' ? EVASION_LINE : '' }))
-  const result = await $.tool.call({ tool: 'Bash', command: 'cd /other/repo && git add . && git commit -m "feat: x"' })
+  const result = await $.tool.run({ tool: 'Bash', command: 'cd /other/repo && git add . && git commit -m "feat: x"' })
   expect(result.deny).toContain('src/new.ts:1 as-any')
 })
 
-test('[R5] a folder under ~ is read from the home folder', async ($, on) => {
-  on('tool.call', () => ({ result: 'tool ran' }))
+test('[R5] once allowed, a folder under ~ is read from the home folder', async ($, on) => {
+  on('tool.run', () => ({ result: 'tool ran' }))
   on('env.get', () => ({ value: '/Users/u' }))
   on('process.run', ($, e) => ({
     value: { exitCode: 0, stdout: e.argv.includes('/Users/u/work/repo') ? DIFF_WITH_EVASION : '', stderr: '' },
   }))
-  const result = await $.tool.call({ tool: 'Bash', command: 'cd ~/work/repo && git commit -m "feat: x"' })
+  const result = await $.tool.run({ tool: 'Bash', command: 'cd ~/work/repo && git commit -m "feat: x"' })
   expect(result.deny).toContain('src/a.ts:3 as-any')
+})
+
+test('[R5] once allowed, a commit in the session folder and other commands run git no more', async ($, on) => {
+  on('tool.run', () => ({ result: 'tool ran' }))
+  const seen: string[] = []
+  on('process.run', ($, e) => {
+    seen.push(e.argv.join(' '))
+    return { value: { exitCode: 0, stdout: DIFF_WITH_EVASION, stderr: '' } }
+  })
+  expect(await $.tool.run({ tool: 'Bash', command: 'git commit -m "feat: x"' })).toEqual({ result: 'tool ran' })
+  expect(await $.tool.run({ tool: 'Bash', command: 'git -C /other/repo status' })).toEqual({ result: 'tool ran' })
+  expect(seen).toEqual([])
 })
 
 test('[R5] a commit in the session folder reads its diff as before', async ($, on) => {
