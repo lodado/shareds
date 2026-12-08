@@ -1,19 +1,24 @@
 import {
+  commitDirectory,
   describeHits,
   evasionsInDiff,
   evasionsInToolCall,
   hookBypass,
+  inHome,
   isCodeFile,
   isGitCommit,
   slowTestReason,
   stagesInSameCommand,
 } from './detect.js'
 import {
+  causeKey,
   diagnosticsInRanges,
   eslintArgs,
   eslintUnavailable,
+  failureReason,
   formatDiagnostics,
   rejectsWarnIgnored,
+  triage,
   writtenRanges,
 } from './lint.js'
 
@@ -30,12 +35,22 @@ const bypassMessage = (id) =>
     'If a hook is slow because it checks the whole repo, change it to check only the changed files instead of skipping it.',
   ].join('\n')
 
+// The folder the commit runs in when the command moves there itself (`git -C dir commit`,
+// `cd dir && git commit`); null for the session folder. The diff has to come from that repository.
+async function commitFolder($, command) {
+  const directory = commitDirectory(command)
+  if (!directory?.startsWith('~')) return directory
+  return inHome(directory, await $.env.get('HOME'))
+}
+
+const gitIn = (folder, args) => (folder === null ? ['git', ...args] : ['git', '-C', folder, ...args])
+
 // `git diff HEAD` also covers `git add . && git commit` in one command, where nothing is staged yet.
-async function diffAgainstHead($) {
-  const head = await $.process.run(['git', 'diff', 'HEAD', '-U0', '--no-color'])
+async function diffAgainstHead($, folder) {
+  const head = await $.process.run(gitIn(folder, ['diff', 'HEAD', '-U0', '--no-color']))
   if (head.exitCode === 0) return head.stdout
   // First commit of a repository has no HEAD.
-  const staged = await $.process.run(['git', 'diff', '--cached', '-U0', '--no-color'])
+  const staged = await $.process.run(gitIn(folder, ['diff', '--cached', '-U0', '--no-color']))
   if (staged.exitCode === 0) return staged.stdout
   throw new Error(staged.stderr.trim() || 'git diff failed')
 }
@@ -43,9 +58,9 @@ async function diffAgainstHead($) {
 const MAX_UNTRACKED = 200
 
 // New files `git add` is about to stage are not in `git diff HEAD`; read them as all-added.
-async function untrackedAsDiff($) {
+async function untrackedAsDiff($, folder) {
   // NUL-separated: without -z git quotes unusual names, which would not open.
-  const listed = await $.process.run(['git', 'ls-files', '-z', '--others', '--exclude-standard'])
+  const listed = await $.process.run(gitIn(folder, ['ls-files', '-z', '--others', '--exclude-standard']))
   if (listed.exitCode !== 0) throw new Error(listed.stderr.trim() || 'git ls-files failed')
   const files = listed.stdout.split('\0').filter(isCodeFile)
   if (files.length > MAX_UNTRACKED) {
@@ -55,7 +70,8 @@ async function untrackedAsDiff($) {
   }
   const parts = []
   for (const file of files) {
-    const lines = (await $.fs.read(file)).split('\n')
+    // git lists the names from the folder it ran in.
+    const lines = (await $.fs.read(folder === null ? file : `${folder}/${file}`)).split('\n')
     parts.push(`+++ b/${file}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => `+${line}`))
   }
   return parts.join('\n')
@@ -72,8 +88,9 @@ async function guardToolCall($, e, next) {
   if (e.tool === 'Bash' && isGitCommit(e.command)) {
     let diff
     try {
-      diff = await diffAgainstHead($)
-      if (stagesInSameCommand(e.command)) diff += `\n${await untrackedAsDiff($)}`
+      const folder = await commitFolder($, e.command)
+      diff = await diffAgainstHead($, folder)
+      if (stagesInSameCommand(e.command)) diff += `\n${await untrackedAsDiff($, folder)}`
     } catch (error) {
       return { deny: `lint-guard: cannot inspect the diff before commit (${error.message})` }
     }
@@ -99,21 +116,48 @@ async function withLintFeedback($, e, result) {
     const ranges = writtenRanges(e, content)
     if (!ranges) return result
     let run = await $.process.run(eslintArgs(path), { timeoutMs: LINT_TIMEOUT_MS })
-    if (rejectsWarnIgnored(run.stderr)) run = await $.process.run(eslintArgs(path, { legacy: true }), { timeoutMs: LINT_TIMEOUT_MS })
+    if (rejectsWarnIgnored(run.stderr))
+      run = await $.process.run(eslintArgs(path, { legacy: true }), { timeoutMs: LINT_TIMEOUT_MS })
     const messages = diagnosticsInRanges(run.stdout, ranges)
     if (!messages) {
-      if (!eslintUnavailable(run.stderr)) addNote($, e, `lint-guard: ESLint did not run (${firstLine(run.stderr)})`)
+      addOnce($, e, notRunNote(run.stderr))
       return result
     }
-    if (messages.length > 0) addNote($, e, formatDiagnostics(path, messages))
+    for (const { message } of triage(messages).setup) addOnce($, e, { cause: message, text: setupNote(message) })
+    const found = formatDiagnostics(path, messages)
+    if (found) addNote($, e, found)
     return result
   } catch (error) {
-    addNote($, e, `lint-guard: lint feedback failed (${error.message})`)
+    const cause = String(error?.message ?? error)
+    addOnce($, e, { cause, text: `lint-guard: lint feedback failed (${cause}).` })
     return result
   }
 }
 
-const firstLine = (text) => text.trim().split('\n')[0] || 'no output'
+// Why ESLint gave no report. A project with no ESLint is not a failure, but saying nothing would
+// read as a clean file.
+function notRunNote(stderr) {
+  const cause = failureReason(stderr)
+  const text = eslintUnavailable(stderr)
+    ? `lint-guard: no ESLint to run here (${cause}), so edits in this project get no lint feedback.`
+    : `lint-guard: ESLint did not run (${cause}), so this edit was not linted.`
+  return { cause, text }
+}
+
+function setupNote(message) {
+  return `lint-guard: typed lint cannot load this file (${message}). This is the lint setup, not the edit: a tsconfig.json has to include the file, and ESLint has to start in the folder its config expects.`
+}
+
+// A lint that cannot run fails the same way on every edit, and repeating it buries what an edit
+// itself got wrong. Each loop (the main one, each subagent) hears a cause once.
+const saidCauses = new Set()
+
+function addOnce($, e, { cause, text }) {
+  const key = `${e.agentId ?? 'main'}\n${causeKey(cause)}`
+  if (saidCauses.has(key)) return
+  saidCauses.add(key)
+  addNote($, e, `${text} Said once per session for this cause.`)
+}
 
 // Claude reads a tool's result from the `tool_result` row the session stores, not from what
 // tool.call returns. A note is parked here by tool_use_id and joined to that row by session.append.

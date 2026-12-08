@@ -280,3 +280,84 @@ test('hunk counts keep removed lines and a /dev/null look-alike inside their hun
   ].join('\n')
   assert.deepEqual(evasionsInDiff(diff).map((hit) => [hit.file, hit.line]), [['src/a.ts', 5]])
 })
+
+test('[R5] commitDirectory names the folder the commit runs in', async () => {
+  const { commitDirectory } = await import('./detect.js')
+  for (const [command, directory] of [
+    ['git commit -m x', null],
+    ['git -C /other/repo commit -m x', '/other/repo'],
+    ['git -C "/other repo" commit -m x', '/other repo'],
+    ["git -C '/other repo' commit -m x", '/other repo'],
+    ['FOO=1 git -C /other/repo commit -m x', '/other/repo'],
+    ['cd /other/repo && git commit -m x', '/other/repo'],
+    ['cd /other/repo; git add . && git commit -m x', '/other/repo'],
+    ['pushd /other/repo && git commit -m x', '/other/repo'],
+    ['cd ~/work/repo && git commit -m x', '~/work/repo'],
+    ["sh -c 'cd /other/repo && git commit -m x'", '/other/repo'],
+    // A relative move is taken from the folder before it; an absolute one replaces it.
+    ['cd /other && cd repo && git commit -m x', '/other/repo'],
+    ['cd /other && git -C repo commit -m x', '/other/repo'],
+    ['cd /first && cd /second && git commit -m x', '/second'],
+    ['(cd packages/app && git commit -m x)', 'packages/app'],
+  ]) {
+    assert.equal(commitDirectory(command), directory, command)
+  }
+})
+
+test('[R5] commitDirectory ignores a move that does not reach the commit', async () => {
+  const { commitDirectory } = await import('./detect.js')
+  for (const command of [
+    // The subshell ends before the commit, so the commit runs in the session folder.
+    '(cd /other/repo && git status); git commit -m x',
+    // `-C` of another git command.
+    'git -C /other/repo log --oneline; git commit -m x',
+    // Text inside the commit message.
+    'git commit -m "cd /elsewhere first"',
+    'git log --oneline',
+  ]) {
+    assert.equal(commitDirectory(command), null, command)
+  }
+})
+
+test('[R5] commitDirectory gives the session folder for a folder computed at run time', async () => {
+  const { commitDirectory } = await import('./detect.js')
+  for (const command of [
+    'cd "$REPO" && git commit -m x',
+    'git -C $REPO commit -m x',
+    'cd `git rev-parse --show-toplevel` && git commit -m x',
+    'cd $(git rev-parse --show-toplevel) && git commit -m x',
+    // Another user's home needs the user database.
+    'cd ~other/repo && git commit -m x',
+    'cd /other/repo && cd - && git commit -m x',
+    'pushd /other/repo && popd && git commit -m x',
+  ]) {
+    assert.equal(commitDirectory(command), null, command)
+  }
+})
+
+test('[R5] commitDirectory reads quotes as the shell does', async () => {
+  const { commitDirectory } = await import('./detect.js')
+  for (const [command, directory] of [
+    // A separator inside quotes does not start a command.
+    ['echo "done; cd /elsewhere" && git commit -m x', null],
+    ['cd /other/repo && git commit -m "fix (cd /elsewhere) && more"', '/other/repo'],
+    // Single quotes keep `$` literal, so the folder is known.
+    ["cd '/odd/$name' && git commit -m x", '/odd/$name'],
+    ['cd /other\\ repo && git commit -m x', '/other repo'],
+    // A substitution elsewhere in the command leaves the folder known.
+    ['echo $(date) && cd /other/repo && git commit -m x', '/other/repo'],
+    ['cd /other/repo && git commit -m "$(cat <<\'EOF\'\nfeat: x\nEOF\n)"', '/other/repo'],
+  ]) {
+    assert.equal(commitDirectory(command), directory, command)
+  }
+})
+
+test('[R5] inHome spells out the home folder', async () => {
+  const { inHome } = await import('./detect.js')
+  assert.equal(inHome('~/work/repo', '/Users/u'), '/Users/u/work/repo')
+  assert.equal(inHome('~', '/Users/u'), '/Users/u')
+  assert.equal(inHome('/other/repo', '/Users/u'), '/other/repo')
+  assert.equal(inHome('packages/app', undefined), 'packages/app')
+  // Without a home folder the guard falls back to the session folder.
+  assert.equal(inHome('~/work/repo', undefined), null)
+})

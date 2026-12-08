@@ -229,6 +229,158 @@ export function isGitCommit(command = '') {
 // `git add . && git commit` stages after the guard runs, so new untracked files must be read too.
 export const stagesInSameCommand = (command = '') => /\bgit\b[^;&|\n]*\badd\b/.test(command)
 
+// A shell command as its simple commands (lists of words) and the subshell brackets around them.
+// Quotes are resolved, so the text of a commit message is one word and never reads as a command.
+// A word that holds `$` or a backtick is `computed`: its value exists only when the command runs.
+function shellParts(command) {
+  const parts = []
+  let words = []
+  const endCommand = () => {
+    if (words.length > 0) parts.push(words)
+    words = []
+  }
+  for (const { groups } of command.matchAll(SHELL_TOKEN)) {
+    if (groups.word === undefined) endCommand()
+    else words.push(shellWord(groups.word))
+    if (groups.bracket !== undefined) parts.push(groups.bracket)
+  }
+  endCommand()
+  return parts
+}
+
+// One word with its quotes, a subshell bracket, or a command separator. Blank space and a quote
+// that never closes match nothing.
+const SHELL_TOKEN =
+  /(?<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\;&|()])+)|(?<bracket>[()])|(?<separator>[;&|\n])/gs
+const WORD_PIECE = /'(?<single>[^']*)'|"(?<double>(?:\\.|[^"\\])*)"|\\(?<escaped>.)|(?<plain>[^'"\\]+)/gs
+
+// A word as the shell passes it on, quotes and backslashes resolved.
+function shellWord(raw) {
+  const word = { text: '', computed: false }
+  for (const { groups } of raw.matchAll(WORD_PIECE)) {
+    // Single quotes and a backslash keep `$` literal; everything else lets the shell expand it.
+    const expandable = groups.double ?? groups.plain
+    if (expandable !== undefined) word.computed ||= /[$`]/.test(expandable)
+    word.text += pieceText(groups)
+  }
+  return word
+}
+
+function pieceText({ single, double, escaped, plain }) {
+  if (double !== undefined) return double.replace(/\\(.)/gs, '$1')
+  // A backslash before a line break joins the two lines.
+  if (escaped !== undefined) return escaped === '\n' ? '' : escaped
+  return single ?? plain
+}
+
+const WRAPPERS = new Set(['env', 'command', 'time', 'sudo', 'nice', 'nohup', 'exec', 'builtin'])
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash'])
+const FOLDER_CHANGERS = new Set(['cd', 'pushd'])
+// The folder is only known when the command runs (`cd "$REPO"`, `cd -`, `popd`).
+const UNKNOWN = Symbol('unknown folder')
+
+// The words of a simple command after `FOO=1`, `env`, `sudo -E`, `nice -n 10` and the like.
+function withoutPrefix(words) {
+  let at = 0
+  while (at < words.length) {
+    const { text } = words[at]
+    if (/^[A-Z_]\w*=/i.test(text)) at += 1
+    else if (WRAPPERS.has(text)) {
+      at += 1
+      while (at < words.length && (words[at].text.startsWith('-') || /^\d+$/.test(words[at].text))) at += 1
+    } else break
+  }
+  return words.slice(at)
+}
+
+// Where the shell stands after moving from `current` to `target`. null is the session folder.
+function moved(current, target) {
+  const { text } = target
+  if (target.computed || text === '-') return UNKNOWN
+  if (text.startsWith('/') || text === '~' || text.startsWith('~/')) return text
+  // `~user` needs the user database.
+  if (text.startsWith('~') || current === UNKNOWN) return UNKNOWN
+  if (current === null) return text
+  return current.endsWith('/') ? `${current}${text}` : `${current}/${text}`
+}
+
+const HOME = { text: '~', computed: false }
+
+function afterFolderChange(words, current) {
+  const target = words.slice(1).find((word) => word.text === '-' || !word.text.startsWith('-'))
+  return moved(current, target ?? HOME)
+}
+
+// Whether a git option before the subcommand takes the next word as its value, as `-c user.name=a` does.
+function takesValue(option, value) {
+  if (option === '-C') return true
+  if (option.includes('=') || value === undefined) return false
+  return !value.text.startsWith('-') && value.text !== 'commit'
+}
+
+// The folder `git <options> commit` runs in, or undefined when the words are another git command.
+function gitCommitFolder(words, current) {
+  let folder = current
+  for (let at = 1; at < words.length; at += 1) {
+    const { text } = words[at]
+    if (!text.startsWith('-')) return text === 'commit' ? folder : undefined
+    const value = words[at + 1]
+    if (text === '-C') folder = value ? moved(folder, value) : UNKNOWN
+    if (takesValue(text, value)) at += 1
+  }
+  return undefined
+}
+
+// The script a shell runs with `-c`, or undefined.
+function shellScript(words) {
+  const flag = words.findIndex((word, at) => at > 0 && /^-[a-z]*c$/.test(word.text))
+  return flag < 0 ? undefined : words[flag + 1]?.text
+}
+
+// What one simple command does to the walk: the folder the shell stands in after it, and the folder
+// of the commit it makes when it makes one.
+function afterCommand(words, current) {
+  const name = words[0]?.text
+  if (FOLDER_CHANGERS.has(name)) return { folder: afterFolderChange(words, current) }
+  if (name === 'popd') return { folder: UNKNOWN }
+  if (name === 'git') return { folder: current, commit: gitCommitFolder(words, current) }
+  const script = SHELLS.has(name) ? shellScript(words) : undefined
+  if (script !== undefined) return { folder: current, commit: firstCommitFolder(script, current) }
+  return { folder: current }
+}
+
+// The folder of the first commit in `command`, read from `start`; undefined when it holds no commit.
+function firstCommitFolder(command, start) {
+  let current = start
+  // The folder outside each open subshell: a subshell's moves end with it.
+  const outside = []
+  for (const part of shellParts(command)) {
+    if (part === '(') outside.push(current)
+    else if (part === ')') current = outside.length > 0 ? outside.pop() : current
+    else {
+      const step = afterCommand(withoutPrefix(part), current)
+      if (step.commit !== undefined) return step.commit
+      current = step.folder
+    }
+  }
+  return undefined
+}
+
+// The folder the command's commit runs in when the command itself moves there (`git -C dir commit`,
+// `cd dir && git commit`), as written: absolute, `~/...`, or relative to the session folder.
+// null when the commit runs in the session folder, or in one only known when the command runs.
+export function commitDirectory(command = '') {
+  const folder = firstCommitFolder(command, null)
+  if (folder === undefined || folder === UNKNOWN) return null
+  return folder
+}
+
+// `~` and `~/...` spelled out with the home folder; null when the home folder is not known.
+export function inHome(directory, home) {
+  if (directory !== '~' && !directory.startsWith('~/')) return directory
+  return home ? `${home}${directory.slice(1)}` : null
+}
+
 // Lines an edit tool call takes out. A Write needs the file it replaces: `previous` is '' for a
 // new file and undefined when it could not be read. null when the removed lines are unknown.
 function removedByToolCall(e, previous) {
