@@ -239,7 +239,7 @@ test('[R5] an allowed call reads the session folder first, then the named folder
 test('[R5] an evasion in the session folder still denies a commit that names another folder', async ($, on) => {
   on('tool.call', () => ({ result: 'tool ran' }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: DIFF_WITH_EVASION, stderr: '' } }))
-  const result = await $.tool.call({ tool: 'Bash', command: 'false && cd /other/repo; git commit -m "feat: x"' })
+  const result = await $.tool.call(OTHER_REPO_COMMIT)
   expect(result.deny).toContain('src/a.ts:3 as-any')
   // The command names another folder, so the denial says where the lines are.
   expect(result.deny).toContain('In the session folder')
@@ -256,6 +256,8 @@ test('[R5] a commit whose folder is only known once it runs is denied before any
   })
   for (const command of [
     'cd "$REPO" && git commit -m "feat: x"',
+    // The shell skips this `cd`, so the commit may run here or there.
+    'false && cd /other/repo; git commit -m "feat: x"',
     'if cd /other/repo; then git commit -m "feat: x"; fi',
     "bash <<'EOF'\ncd /other/repo && git commit -m x\nEOF",
   ]) {

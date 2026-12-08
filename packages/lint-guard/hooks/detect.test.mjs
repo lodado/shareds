@@ -379,19 +379,19 @@ test('[R5] commitFolders does not read a comment or a here-document as commands'
     // `#` inside a word is not a comment.
     ['cd /other/repo#1 && git commit -m x', ['/other/repo#1']],
     // A here-document's lines are text for the command above them, and the walk goes on after them.
-    ["cat > run.sh <<'EOF'\ncd /srv/app\nEOF\ngit add . && git commit -m x", [SESSION]],
-    ['cat <<EOF\ncd /srv/app\nEOF\ncd /other/repo && git commit -m x', ['/other/repo']],
-    ['cat <<-EOF\n\tcd /srv/app\n\tEOF\ngit commit -m x', [SESSION]],
-    // The commit's own here-document is its message, whatever the message says.
+    ["cat > notes.txt <<'EOF'\nbuild; then deploy /srv/app\nEOF\ngit add . && git commit -m x", [SESSION]],
+    ['cat <<EOF\nbuild; then deploy /srv/app\nEOF\ncd /other/repo && git commit -m x', ['/other/repo']],
+    ['cat <<-EOF\n\tdeploy /srv/app\n\tEOF\ngit commit -m x', [SESSION]],
+    // The commit's own here-document is its message.
     ["cd /other/repo && git commit -F - <<'EOF'\nfeat: x\nEOF", ['/other/repo']],
-    ["git commit -F - <<'EOF'\nfeat: x\n\ncd /tmp && git commit is what it ran\nEOF", [SESSION]],
+    ["git commit -F - <<'EOF'\nfeat: x\n\n- cd and git commit are named inside a line\nEOF", [SESSION]],
     ["git commit -F - <<'EOF'\nfeat: x\nEOF\ncd /b && git commit -m second", [SESSION, '/b']],
     // `<<<` is a here-string: it has no lines of its own. `<<` inside quotes is text.
     ['cat <<< "x"\ncd /other/repo && git commit -m x', ['/other/repo']],
     ['git commit -m "a << b"\ncd /b && git commit -m x', [SESSION, '/b']],
     // The word that ends it may come after a blank, and `<<- ` keeps its tabs rule.
-    ['cat << EOF\ncd /srv/app\nEOF\ngit commit -m x', [SESSION]],
-    ['cat <<- EOF\n\tcd /srv/app\n\tEOF\ngit commit -m x', [SESSION]],
+    ['cat << EOF\ndeploy /srv/app\nEOF\ngit commit -m x', [SESSION]],
+    ['cat <<- EOF\n\tdeploy /srv/app\n\tEOF\ngit commit -m x', [SESSION]],
     // Handed to one command of a pipeline, the lines are still its text.
     ["cat <<'EOF' | git commit -F -\nfeat: x\nEOF", [SESSION]],
     // A quoted pull request body that starts a line with the words is no commit in any folder.
@@ -410,9 +410,75 @@ test('[R5] commitFolders does not guess past a here-document it cannot follow', 
     ["cat <<'EOF' | sh\ncd /b && git commit -m x\nEOF", [UNKNOWN]],
     // Never closed: the rest of the command is its lines.
     ['cat <<EOF\ncd /b && git commit -m x', [UNKNOWN]],
+    // Lines that read as a move: if the shell does not take `<<` for a here-document, they run.
+    ["cat > run.sh <<'EOF'\ncd /srv/app\nEOF\ngit add . && git commit -m x", [UNKNOWN]],
+    ['cat <<-EOF\n\tpushd /srv/app\n\tEOF\ngit commit -m x', [UNKNOWN]],
+    // The commit's own lines too: inside a parameter expansion the shell reads `<<` as text, and
+    // what follows are commands.
+    ["git commit -F - <<'EOF'\nfeat: x\n\ncd /tmp && git commit is what it ran\nEOF", [SESSION, UNKNOWN]],
+    [`git commit -m \${x:-a<<b}\ncd /b\nb}\ngit commit -m y`, [SESSION, UNKNOWN]],
+    // Inside brackets `<<` may be a shift, and what looked like its lines are commands.
+    ['echo $((1<<2))\nexport X=1\n2\ngit commit -m x', [UNKNOWN]],
+    ['echo $((1<<2))\ncd /b\n2\ngit commit -m x', [UNKNOWN]],
   ]) {
     assert.deepEqual(await commitsOf(command), folders, command)
   }
+})
+
+test('[R5] commitFolders does not trust a move that may not have run', async () => {
+  for (const [command, folders] of [
+    // Behind `&&` the move holds for the rest of its chain, which runs only if it did.
+    ['git add . && cd /other/repo && git commit -m x', ['/other/repo']],
+    ['test -d x &&\n  cd /b &&\n  git commit -m x', ['/b']],
+    ['git add . && cd /b && echo $(date) && git commit -m x', ['/b']],
+    ['git add . && cd /b && (git commit -m a)', ['/b']],
+    // Once the chain ends, the move may or may not have happened.
+    ['false && cd /other/repo; git commit -m x', [UNKNOWN]],
+    ['cd /a; false && cd /b; git commit -m x', [UNKNOWN]],
+    ['git add . && cd /b && git commit -m a; git commit -m b', ['/b', UNKNOWN]],
+    ['git add . && cd /b && (git commit -m a); git commit -m b', ['/b', UNKNOWN]],
+    ['git add . && cd /b; (true) && git commit -m x', [UNKNOWN]],
+    ['git add . && cd /b || echo no; git commit -m x', [UNKNOWN]],
+    // Behind `||` it runs only when the command before it failed.
+    ['cd /a; true || cd /b; git commit -m x', [UNKNOWN]],
+    // A pipeline or `&` runs it in a shell of its own.
+    ['cd /a; cd /b | cat; git commit -m x', [UNKNOWN]],
+    ['cd /a; cd /b & git commit -m x', [UNKNOWN]],
+    // `cd dir || exit` leaves no doubt: the commit runs only after the move.
+    ['cd /b || exit 1; git commit -m x', ['/b']],
+  ]) {
+    assert.deepEqual(await commitsOf(command), folders, command)
+  }
+})
+
+test('[R5] commitFolders reads a quoted reserved word as a command name', async () => {
+  for (const [command, folders] of [
+    // `'done'` closes no loop, so the move is still inside it.
+    ["while true; do 'done'; cd sub; git commit -m x; break; done", [UNKNOWN]],
+    // `'!'` is a command that takes `cd /b` as words.
+    ["'!' cd /b; git commit -m x", [SESSION]],
+    ['"then" cd /b; git commit -m x', [SESSION]],
+  ]) {
+    assert.deepEqual(await commitsOf(command), folders, command)
+  }
+})
+
+test('[R5] commitFolders does not guess where git runs when it is told apart from the shell', async () => {
+  for (const command of [
+    'git --git-dir=/b/.git --work-tree=/b commit -m x',
+    'git --git-dir /b/.git commit -m x',
+    'GIT_DIR=/b/.git git commit -m x',
+    'env GIT_WORK_TREE=/b git commit -m x',
+    'export GIT_DIR=/b/.git; git commit -m x',
+  ]) {
+    assert.deepEqual(await commitsOf(command), [UNKNOWN], command)
+  }
+})
+
+test('[R5] a line joined with a backslash is one command', async () => {
+  assert.deepEqual(await commitsOf('git -C /other/repo \\\n  commit -m x'), ['/other/repo'])
+  assert.deepEqual(await commitsOf('cd /b && \\\n  git commit -m x'), ['/b'])
+  assert.equal(isGitCommit('git \\\n  commit -m x'), true)
 })
 
 test('[R5] commitFolders follows a group and stays honest inside a branch or a loop', async () => {
