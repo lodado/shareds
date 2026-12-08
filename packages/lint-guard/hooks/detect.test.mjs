@@ -396,10 +396,9 @@ test('[R5] commitFolders does not read a comment or a here-document as commands'
     ["cat <<'EOF' | git commit -F -\nfeat: x\nEOF", [SESSION]],
     // Code in the lines is text: a function written there moves nothing.
     ["cat > a.js <<'EOF'\nfunction main() { return cd }\nmain()\nEOF\ngit add a.js && git commit -m x", [SESSION]],
-    // A quoted end word and a command that only reads: the shell expands nothing in the lines and
-    // nothing runs them, whatever they say. A file written this way and run later is not seen.
-    ["cat > run.sh <<'EOF'\ngit commit -m x\nEOF\ngit add . && git commit -m y", [SESSION]],
-    ["cat > run.sh <<'EOF'\ncd /srv/app\nEOF\ngit add . && git commit -m x", [SESSION]],
+    // A quoted end word and a command that keeps the lines: the shell expands nothing in them and
+    // nothing runs them, whatever they say. `git` reads its message from them, and a substitution
+    // that is nothing but `cat` turns them into one word.
     ["git commit -F - <<'EOF'\nfeat: x\n\ncd /tmp && git commit is what it ran\nEOF", [SESSION]],
     ['git commit -m "$(cat <<\'EOF\'\nfeat: x\n\ncd /tmp && git commit is what it ran\nEOF\n)"', [SESSION]],
     // A quoted pull request body that starts a line with the words is no commit in any folder.
@@ -417,6 +416,17 @@ test('[R5] commitFolders does not guess past a here-document it cannot follow', 
     ["deploy <<'EOF'\ncd /b && git commit -m x\nEOF", [UNKNOWN]],
     // Piped onward, what `cat` reads is what the next command gets.
     ["cat <<'EOF' | sh\ncd /b && git commit -m x\nEOF", [UNKNOWN]],
+    // `cat` hands the lines on, quoted end word or not. To a file: what runs the file runs them.
+    ["cat > run.sh <<'EOF'\ngit commit -m x\nEOF\ngit add . && git commit -m y", [SESSION, UNKNOWN]],
+    ["cat > run.sh <<'EOF'\ncd /srv/app\nEOF\ngit add . && git commit -m x", [UNKNOWN]],
+    ["cat > run.sh <<'EOF'\ncd /b && git commit -m x\nEOF\nbash run.sh", [UNKNOWN]],
+    // To the pipe behind the group or the branch it stands in, or to a process substitution.
+    ["{ cat <<'EOF'\ncd /b && git commit -m x\nEOF\n} | sh", [UNKNOWN]],
+    ["if true; then cat <<'EOF'\ncd /b && git commit -m x\nEOF\nfi | sh", [UNKNOWN]],
+    ["cat <<'EOF' > >(sh)\ncd /b && git commit -m x\nEOF", [UNKNOWN]],
+    // Inside a substitution `cat` keeps them only as the one command there.
+    ['echo "$(cat <<\'EOF\' | sh\ncd /b && git commit -m x\nEOF\n)"', [UNKNOWN]],
+    ['echo "$({ cat <<\'EOF\'\ncd /b && git commit -m x\nEOF\n} | sh)"', [UNKNOWN]],
     // Never closed: the rest of the command is its lines, or the walk misread where it ends.
     ['cat <<EOF\ncd /b && git commit -m x', [UNKNOWN]],
     ["cat <<'EOF'\ncd /b && git commit -m x", [UNKNOWN]],

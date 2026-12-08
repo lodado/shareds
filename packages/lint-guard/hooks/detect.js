@@ -562,24 +562,28 @@ function readAsMove(text) {
 }
 
 const PIPES = new Set(['|', '|&'])
-// Commands that only read the lines handed to them.
-const TEXT_READERS = new Set(['cat', 'tee', 'git', 'gh'])
+// Commands that read the lines handed to them and write none of them.
+const KEEPS_LINES = new Set(['git', 'gh'])
 
-// Whether the lines of a here-document are text and nothing more: the word that ends it is quoted,
-// so the shell expands nothing in them, the command they are handed to only reads them, and what
-// it writes goes to no other command.
-function isPlainText(document, reader, end) {
-  return document.literal && !document.doubtful && TEXT_READERS.has(reader) && !PIPES.has(end)
+// Whether the lines of a here-document are text and nothing more. The word that ends it is quoted,
+// so the shell expands nothing in them, and the command that takes them keeps them: `git` and `gh`
+// read them, and `cat` as the one command of a substitution (`alone`) turns them into a word
+// (`-m "$(cat <<'EOF' ...)"`). Anywhere else `cat` hands them on: to a file that may be run, or to
+// whatever reads the list it stands in.
+function isPlainText(document, reader, { end, alone }) {
+  if (!document.literal || document.doubtful || PIPES.has(end)) return false
+  return KEEPS_LINES.has(reader) || (alone && reader === 'cat')
 }
 
-// What the here-documents of a command may hide, for the command named `reader` that ends with the
-// separator `end`. Lines that are not plain text may run: a shell reads them (`bash <<EOF`,
-// `cat <<EOF | sh`), the shell expands them, or it does not take `<<` for a here-document at all.
+// What the here-documents of a command may hide, for the command named `reader`. `taker` holds the
+// separator the command ends with, and whether it is the one command of a substitution. Lines that
+// are not plain text may run: a shell reads them (`bash <<EOF`, `cat <<EOF | sh`), the shell
+// expands them, or it does not take `<<` for a here-document at all.
 // - `commits`: lines that read as a commit may run, in a folder the walk cannot see.
 // - `follows`: false when the walk no longer knows where the shell stands: the lines read as a
 //   move, or the here-document is a doubtful one.
-function hiddenInHereDocuments(here, reader, end) {
-  const live = here.filter((document) => !isPlainText(document, reader, end))
+function hiddenInHereDocuments(here, reader, taker) {
+  const live = here.filter((document) => !isPlainText(document, reader, taker))
   return {
     commits: live.some((document) => isGitCommit(document.text)) ? [UNKNOWN] : [],
     follows: !live.some((document) => document.doubtful || readAsMove(document.text)),
@@ -661,14 +665,15 @@ function behindSeparator(walk, after) {
 // - `followed`: false once the text no longer tells where the shell stands.
 // - `tentative`: true after a move behind `&&`. It holds for the rest of its chain, which runs only
 //   if the move did.
-function afterPart(part, walk) {
+// `alone`: the part is the one command of a substitution.
+function afterPart(part, walk, alone) {
   const { rest, opens, follows } = behindReservedWords(part.words)
   const branches = Math.max(0, walk.branches + opens)
   const followed = walk.followed && follows && !movesGit(part)
   // What the shell runs to compute a word runs first, in a shell of its own, from where it stands.
-  const ran = part.words.flatMap((word) => word.runs.flatMap((body) => commitsIn(body, walk.folder)))
+  const ran = part.words.flatMap((word) => word.runs.flatMap((body) => commitsIn(body, walk.folder, true)))
   const step = afterCommand(rest, walk.folder)
-  const hidden = hiddenInHereDocuments(part.here, rest[0]?.text, part.end)
+  const hidden = hiddenInHereDocuments(part.here, rest[0]?.text, { end: part.end, alone })
   const commits = [...ran, ...step.commits, ...hidden.commits].map((commit) => (followed ? commit : UNKNOWN))
   const stays = { ...walk, branches, followed: followed && hidden.follows }
   const next = step.folder === walk.folder ? stays : afterMove(stays, step.folder, part)
@@ -683,14 +688,17 @@ function afterMove(walk, folder, part) {
 }
 
 // The commits of `command` and the walk after its last part, read from `start`. A folder is null
-// (the session folder), a folder as written, or UNKNOWN.
-function walkThrough(command, start) {
+// (the session folder), a folder as written, or UNKNOWN. `substituted`: the command is what a
+// substitution runs, so what it writes becomes a word.
+function walkThrough(command, start, substituted = false) {
   const commits = []
   // The walk outside each open subshell: a subshell's moves end with it.
   const outside = []
   let walk = { folder: start, listStart: start, branches: 0, followed: true, tentative: false }
   let before
-  for (const part of shellParts(command)) {
+  const parts = shellParts(command)
+  const alone = substituted && parts.length === 1
+  for (const part of parts) {
     walk = behindSeparator(walk, part.after)
     if (part.bracket === '(') {
       outside.push({ folder: walk.folder, listStart: walk.listStart, tentative: walk.tentative })
@@ -699,7 +707,7 @@ function walkThrough(command, start) {
       // `name()` writes a function.
       walk = { ...walk, ...outside.pop(), followed: walk.followed && before?.bracket !== '(' }
     } else {
-      const step = afterPart(part, walk)
+      const step = afterPart(part, walk, alone)
       commits.push(...step.commits)
       walk = step.walk
     }
@@ -709,8 +717,8 @@ function walkThrough(command, start) {
 }
 
 // Where each commit in `command` runs, read from `start`.
-function commitsIn(command, start) {
-  return walkThrough(command, start).commits
+function commitsIn(command, start, substituted = false) {
+  return walkThrough(command, start, substituted).commits
 }
 
 // Where the commits of `command` run.
