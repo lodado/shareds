@@ -239,15 +239,28 @@ export function isGitCommit(command = '') {
 // `git add . && git commit` stages after the guard runs, so new untracked files must be read too.
 export const stagesInSameCommand = (command = '') => /\bgit\b[^;&|\n]+\badd\b/.test(command)
 
-// One shell word with its quotes: quoted runs, escaped characters and plain text, with no blank
-// space, command separator or `<` outside a quote. `>&` and `&>` are redirections, not separators.
-const SHELL_WORD = String.raw`(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|>&|&>|[^\s'"\\;&|()<])+`
+// One shell word with its quotes: quoted runs, a run between backticks, escaped characters and plain
+// text, with no blank space, command separator or `<` outside a quote. `>&` and `&>` are
+// redirections, not separators.
+const TICK = '`'
+const SHELL_WORD = String.raw`(?:'[^']*'|"(?:\\.|[^"\\])*"|${TICK}(?:\\.|[^${TICK}\\])*${TICK}|\\.|>&|&>|[^\s'"\\;&|()<])+`
 // A comment to the end of its line (`#` where a word would start), a here-string (`<<<`, which has
 // no lines of its own), the start of a here-document (`<<`, then `-` when its lines may start with
 // tabs, then the word that ends it), one word, a subshell bracket, or a command separator. Blank
 // space, a lone `<` and a quote that never closes match nothing.
 const SHELL_TOKEN = String.raw`(?<comment>#[^\n]*)|<<<|<<(?<here>-?[ \t]*${SHELL_WORD})|(?<word>${SHELL_WORD})|(?<bracket>[()])|(?<separator>&&|\|\||\|&|[;&|\n])`
-const WORD_PIECE = /'(?<single>[^']*)'|"(?<double>(?:\\.|[^"\\])*)"|\\(?<escaped>.)|(?<plain>[^'"\\]+)/gs
+// The pieces a word is made of, each read in its own way.
+const WORD_PIECE = new RegExp(
+  [
+    String.raw`'(?<single>[^']*)'`,
+    String.raw`"(?<double>(?:\\.|[^"\\])*)"`,
+    String.raw`${TICK}(?<ticked>(?:\\.|[^${TICK}\\])*)${TICK}`,
+    String.raw`\\(?<escaped>.)`,
+    // A backtick with no partner is plain text.
+    String.raw`(?<plain>[^'"\\${TICK}]+|${TICK})`,
+  ].join('|'),
+  'gs',
+)
 // A backslash before a line break joins two lines and is no word of its own.
 const JOINS_LINES = /^(?:\\\n)+$/
 // A line break behind one of these goes on with the list: the next command still follows it.
@@ -259,7 +272,14 @@ const CONTINUES = new Set(['&&', '||', '|', '|&'])
 // - Quotes are resolved, so the text of a commit message is one word and never reads as a command.
 //   The lines of a here-document are text too, kept with the command they are handed to.
 // - A word that holds `$` or a backtick is `computed`: its value exists only when the command runs.
+//   The commands the shell runs to compute it (`$(...)`, backticks) are its `runs`.
 function shellParts(command) {
+  return readParts(command, 0, false).parts
+}
+
+// The parts of `command` from `from` on, and where the reading ended: at the end of the text, or,
+// with `inBracket`, at the `)` that closes a bracket opened before `from`.
+function readParts(command, from, inBracket) {
   // What the reading holds between tokens:
   // - `simple`: the command being read, or null between two commands.
   // - `after`: the separator since the last part, for the part that comes next.
@@ -267,8 +287,14 @@ function shellParts(command) {
   // - `opened`: the here-documents whose lines start after the next line break.
   const reading = { parts: [], simple: null, after: '', depth: 0, open: false, opened: [] }
   const token = new RegExp(SHELL_TOKEN, 'gs')
+  token.lastIndex = from
+  let end = command.length
   for (let match = token.exec(command); match !== null; match = token.exec(command)) {
     const { word, here, bracket, separator } = match.groups
+    if (inBracket && bracket === ')' && reading.depth === 0) {
+      end = match.index
+      break
+    }
     if (word !== undefined) addWord(reading, word)
     if (here !== undefined) openHereDocument(reading, here)
     if (bracket !== undefined) addBracket(reading, bracket)
@@ -276,7 +302,7 @@ function shellParts(command) {
     if (separator === '\n') token.lastIndex = readHereDocuments(command, token.lastIndex, reading)
   }
   endCommand(reading, '')
-  return reading.parts
+  return { parts: reading.parts, end }
 }
 
 // The command being read. It starts with its first word or here-document and takes the separator
@@ -327,12 +353,13 @@ function endCommand(reading, end) {
 }
 
 // Reads the lines of each opened here-document, the first from `from`, and gives the place after
-// the last one.
+// the last one. One that is never closed is doubtful: the walk may have misread where it ends.
 function readHereDocuments(command, from, reading) {
   let next = from
   for (const document of reading.opened) {
     const lines = hereDocumentLines(command, next, document)
     document.text = lines.text
+    document.doubtful ||= !lines.closed
     next = lines.next
   }
   reading.opened = []
@@ -340,9 +367,11 @@ function readHereDocuments(command, from, reading) {
 }
 
 // The here-document a `<<` opens, from the text behind it: `-` when its lines may start with tabs,
-// then the word that ends it.
+// then the word that ends it. `literal`: that word is quoted, so the shell expands nothing in the
+// lines.
 function hereDocument(opening, doubtful) {
-  return { ends: shellWord(opening.replace(/^-?[ \t]*/, '')).text, tabs: opening.startsWith('-'), doubtful, text: '' }
+  const ends = shellWord(opening.replace(/^-?[ \t]*/, ''))
+  return { ends: ends.text, tabs: opening.startsWith('-'), literal: ends.quoted, doubtful, text: '' }
 }
 
 // The lines of a here-document that start at `from`, and the place after the line that ends it.
@@ -355,11 +384,11 @@ function hereDocumentLines(command, from, { ends, tabs }) {
     const line = command.slice(at, end)
     // `<<-` lets the lines, the last one too, start with tabs.
     if ((tabs ? line.replace(/^\t+/, '') : line) === ends) {
-      return { text: command.slice(from, at), next: Math.min(end + 1, command.length) }
+      return { text: command.slice(from, at), next: Math.min(end + 1, command.length), closed: true }
     }
     at = end + 1
   }
-  return { text: command.slice(from), next: command.length }
+  return { text: command.slice(from), next: command.length, closed: false }
 }
 
 // A word as the shell passes it on, quotes and backslashes resolved.
@@ -367,24 +396,54 @@ function hereDocumentLines(command, from, { ends, tabs }) {
 //   reserved word.
 // - `splits`: it holds `&>` outside quotes. bash and zsh send both outputs to a file with it; `sh`
 //   reads `&`, then `>`, and sends the list before it to the background.
+// - `runs`: the commands the shell runs to compute it.
 function shellWord(raw) {
-  const word = { text: '', computed: false, quoted: false, splits: false }
+  const word = { text: '', computed: false, quoted: false, splits: false, runs: [] }
+  let live = ''
   for (const { groups } of raw.matchAll(WORD_PIECE)) {
-    // Single quotes and a backslash keep `$` literal; everything else lets the shell expand it.
-    const expandable = groups.double ?? groups.plain
-    if (expandable !== undefined) word.computed ||= /[$`]/.test(expandable)
+    const piece = wordPiece(groups)
+    word.text += piece.text
+    live += piece.live
+    word.computed ||= /[$`]/.test(piece.live)
     word.quoted ||= groups.plain === undefined
     word.splits ||= groups.plain?.includes('&>') === true
-    word.text += pieceText(groups)
   }
+  word.runs = substitutions(live)
   return word
 }
 
-function pieceText({ single, double, escaped, plain }) {
-  if (double !== undefined) return double.replace(/\\(.)/gs, '$1')
+const withoutExpansion = (text) => text.replace(/[$`]/g, '')
+
+// One piece of a word: its text as the shell passes it on, and its `live` text, where every `$`
+// and backtick left is one the shell expands. Single quotes and a backslash keep them literal.
+function wordPiece({ single, double, ticked, escaped, plain }) {
+  if (single !== undefined) return { text: single, live: withoutExpansion(single) }
+  if (double !== undefined) return { text: double.replace(/\\(.)/gs, '$1'), live: double.replace(/\\[\\$`]/g, '') }
+  if (ticked !== undefined) return { text: TICK + ticked + TICK, live: TICK + ticked + TICK }
   // A backslash before a line break joins the two lines.
-  if (escaped !== undefined) return escaped === '\n' ? '' : escaped
-  return single ?? plain
+  if (escaped !== undefined) return { text: escaped === '\n' ? '' : escaped, live: withoutExpansion(escaped) }
+  return { text: plain, live: plain }
+}
+
+// The commands a live text runs when the shell expands it: what stands in `$(...)` and between
+// backticks. Whichever opens first holds everything up to its end, a substitution inside it too:
+// that one is found when the outer one is walked.
+function substitutions(live) {
+  const bodies = []
+  const opening = /\$\(|`/g
+  for (let match = opening.exec(live); match !== null; match = opening.exec(live)) {
+    const from = opening.lastIndex
+    const end = match[0] === TICK ? closingTick(live, from) : readParts(live, from, true).end
+    bodies.push(live.slice(from, end))
+    opening.lastIndex = end + 1
+  }
+  return bodies
+}
+
+// Where the backtick opened before `from` closes, or the end of the text.
+function closingTick(text, from) {
+  const at = text.indexOf(TICK, from)
+  return at < 0 ? text.length : at
 }
 
 const WRAPPERS = new Set(['env', 'command', 'time', 'sudo', 'nice', 'nohup', 'exec', 'builtin'])
@@ -502,16 +561,28 @@ function readAsMove(text) {
   return walkThrough(text, null).walk.folder !== null || shellParts(text).some(movesGit)
 }
 
-// What the here-documents of a command may hide. Their lines are text for the command, unless the
-// command runs them (`bash <<EOF`, `cat <<EOF | sh`) or the shell does not take `<<` for a
-// here-document at all: then they are commands the walk skipped.
+const PIPES = new Set(['|', '|&'])
+// Commands that only read the lines handed to them.
+const TEXT_READERS = new Set(['cat', 'tee', 'git', 'gh'])
+
+// Whether the lines of a here-document are text and nothing more: the word that ends it is quoted,
+// so the shell expands nothing in them, the command they are handed to only reads them, and what
+// it writes goes to no other command.
+function isPlainText(document, reader, end) {
+  return document.literal && !document.doubtful && TEXT_READERS.has(reader) && !PIPES.has(end)
+}
+
+// What the here-documents of a command may hide, for the command named `reader` that ends with the
+// separator `end`. Lines that are not plain text may run: a shell reads them (`bash <<EOF`,
+// `cat <<EOF | sh`), the shell expands them, or it does not take `<<` for a here-document at all.
 // - `commits`: lines that read as a commit may run, in a folder the walk cannot see.
 // - `follows`: false when the walk no longer knows where the shell stands: the lines read as a
 //   move, or the here-document is a doubtful one.
-function hiddenInHereDocuments(here) {
+function hiddenInHereDocuments(here, reader, end) {
+  const live = here.filter((document) => !isPlainText(document, reader, end))
   return {
-    commits: here.some((document) => isGitCommit(document.text)) ? [UNKNOWN] : [],
-    follows: !here.some((document) => document.doubtful || readAsMove(document.text)),
+    commits: live.some((document) => isGitCommit(document.text)) ? [UNKNOWN] : [],
+    follows: !live.some((document) => document.doubtful || readAsMove(document.text)),
   }
 }
 
@@ -555,7 +626,6 @@ function behindReservedWords(words) {
 // A list that ends (`;`, a line break, `&`) or goes on with `||` or a pipe: what stood behind `&&`
 // before it may not have run.
 const endsChain = (separator) => separator !== '' && separator !== '&&'
-const PIPES = new Set(['|', '|&'])
 // Behind one of these a new list starts.
 const STARTS_LIST = new Set([';', '\n', '&'])
 
@@ -595,9 +665,11 @@ function afterPart(part, walk) {
   const { rest, opens, follows } = behindReservedWords(part.words)
   const branches = Math.max(0, walk.branches + opens)
   const followed = walk.followed && follows && !movesGit(part)
+  // What the shell runs to compute a word runs first, in a shell of its own, from where it stands.
+  const ran = part.words.flatMap((word) => word.runs.flatMap((body) => commitsIn(body, walk.folder)))
   const step = afterCommand(rest, walk.folder)
-  const hidden = hiddenInHereDocuments(part.here)
-  const commits = [...step.commits, ...hidden.commits].map((commit) => (followed ? commit : UNKNOWN))
+  const hidden = hiddenInHereDocuments(part.here, rest[0]?.text, part.end)
+  const commits = [...ran, ...step.commits, ...hidden.commits].map((commit) => (followed ? commit : UNKNOWN))
   const stays = { ...walk, branches, followed: followed && hidden.follows }
   const next = step.folder === walk.folder ? stays : afterMove(stays, step.folder, part)
   // `sh` reads `&>` as `&`, then `>`: the list up to here may have gone to the background.

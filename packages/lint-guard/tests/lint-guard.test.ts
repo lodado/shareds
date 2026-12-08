@@ -264,6 +264,8 @@ test('[R5] a commit whose folder is only known once it runs is denied before any
     'GIT_INDEX_FILE=/tmp/index git commit -m "feat: x"',
     // `sh` sends this move to the background.
     'cd /other/repo &>/dev/null && git commit -m "feat: x"',
+    // A substitution runs its commit in a folder it computes.
+    'out="$(cd "$REPO" && git commit -m x)"',
   ]) {
     const result = await $.tool.call({ tool: 'Bash', command })
     expect(result.deny).toContain('cannot tell which folder this commit runs in')
@@ -291,6 +293,18 @@ test('[R5] once allowed, every folder the command commits in is read', async ($,
   expect(result.deny).toContain('In /b')
   expect(result.deny).toContain('src/a.ts:3 as-any')
   expect(seen).toEqual(['git -C /a diff HEAD -U0 --no-color', 'git -C /b diff HEAD -U0 --no-color'])
+})
+
+test('[R5] a commit inside a quoted command substitution has its folder read', async ($, on) => {
+  on('tool.run', () => ({ result: 'tool ran' }))
+  const seen: string[] = []
+  on('process.run', ($, e) => {
+    seen.push(e.argv.join(' '))
+    return { value: { exitCode: 0, stdout: DIFF_WITH_EVASION, stderr: '' } }
+  })
+  const result = await $.tool.run({ tool: 'Bash', command: 'out="$(cd /other/repo && git commit -m x 2>&1)"' })
+  expect(result.deny).toContain('In /other/repo')
+  expect(seen).toEqual(['git -C /other/repo diff HEAD -U0 --no-color'])
 })
 
 const NOT_A_REPOSITORY = { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' }

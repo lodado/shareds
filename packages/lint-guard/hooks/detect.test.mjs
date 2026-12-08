@@ -396,6 +396,12 @@ test('[R5] commitFolders does not read a comment or a here-document as commands'
     ["cat <<'EOF' | git commit -F -\nfeat: x\nEOF", [SESSION]],
     // Code in the lines is text: a function written there moves nothing.
     ["cat > a.js <<'EOF'\nfunction main() { return cd }\nmain()\nEOF\ngit add a.js && git commit -m x", [SESSION]],
+    // A quoted end word and a command that only reads: the shell expands nothing in the lines and
+    // nothing runs them, whatever they say. A file written this way and run later is not seen.
+    ["cat > run.sh <<'EOF'\ngit commit -m x\nEOF\ngit add . && git commit -m y", [SESSION]],
+    ["cat > run.sh <<'EOF'\ncd /srv/app\nEOF\ngit add . && git commit -m x", [SESSION]],
+    ["git commit -F - <<'EOF'\nfeat: x\n\ncd /tmp && git commit is what it ran\nEOF", [SESSION]],
+    ['git commit -m "$(cat <<\'EOF\'\nfeat: x\n\ncd /tmp && git commit is what it ran\nEOF\n)"', [SESSION]],
     // A quoted pull request body that starts a line with the words is no commit in any folder.
     ['gh pr create --body "$(cat <<\'EOF\'\ngit commit now names its folder\nEOF\n)"', []],
   ]) {
@@ -405,19 +411,24 @@ test('[R5] commitFolders does not read a comment or a here-document as commands'
 
 test('[R5] commitFolders does not guess past a here-document it cannot follow', async () => {
   for (const [command, folders] of [
-    // The lines may be a script: a shell runs them.
+    // The lines may be a script: a shell runs them, or a command the walk does not know.
     ["bash <<'EOF'\ncd /b && git commit -m x\nEOF", [UNKNOWN]],
-    // A file that holds a commit command is not a commit, but the walk cannot tell it from a script.
-    ["cat > run.sh <<'EOF'\ngit commit -m x\nEOF\ngit add . && git commit -m y", [SESSION, UNKNOWN]],
+    ["timeout 5 bash <<'EOF'\ncd /b && git commit -m x\nEOF", [UNKNOWN]],
+    ["deploy <<'EOF'\ncd /b && git commit -m x\nEOF", [UNKNOWN]],
+    // Piped onward, what `cat` reads is what the next command gets.
     ["cat <<'EOF' | sh\ncd /b && git commit -m x\nEOF", [UNKNOWN]],
-    // Never closed: the rest of the command is its lines.
+    // Never closed: the rest of the command is its lines, or the walk misread where it ends.
     ['cat <<EOF\ncd /b && git commit -m x', [UNKNOWN]],
-    // Lines that read as a move: if the shell does not take `<<` for a here-document, they run.
-    ["cat > run.sh <<'EOF'\ncd /srv/app\nEOF\ngit add . && git commit -m x", [UNKNOWN]],
+    ["cat <<'EOF'\ncd /b && git commit -m x", [UNKNOWN]],
+    // An end word without quotes: the shell expands the lines, so they are not plain text, and
+    // lines that read as a move or a commit are not guessed past.
+    ['cat > run.sh <<EOF\ngit commit -m x\nEOF\ngit add . && git commit -m y', [SESSION, UNKNOWN]],
+    ['cat > run.sh <<EOF\ncd /srv/app\nEOF\ngit add . && git commit -m x', [UNKNOWN]],
     ['cat <<-EOF\n\tpushd /srv/app\n\tEOF\ngit commit -m x', [UNKNOWN]],
-    // The commit's own lines too: inside a parameter expansion the shell reads `<<` as text, and
-    // what follows are commands.
-    ["git commit -F - <<'EOF'\nfeat: x\n\ncd /tmp && git commit is what it ran\nEOF", [SESSION, UNKNOWN]],
+    ['git commit -F - <<EOF\nfeat: x\n\ncd /tmp && git commit is what it ran\nEOF', [SESSION, UNKNOWN]],
+    // There a substitution in the lines runs, backticks too.
+    ['cat <<EOF\nuse `git -C /x commit -m y` here\nEOF', [UNKNOWN]],
+    // Inside a parameter expansion the shell reads `<<` as text, and what follows are commands.
     [`git commit -m \${x:-a<<b}\ncd /b\nb}\ngit commit -m y`, [SESSION, UNKNOWN]],
     // Inside brackets `<<` may be a shift, and what looked like its lines are commands.
     ['echo $((1<<2))\nexport X=1\n2\ngit commit -m x', [UNKNOWN]],
@@ -518,6 +529,36 @@ test('[R5] commitFolders does not guess where git runs when it is told apart fro
   ]) {
     assert.deepEqual(await commitsOf(command), folders, command)
   }
+})
+
+test('[R5] commitFolders follows a command substitution in quotes or backticks', async () => {
+  for (const [command, folders] of [
+    // The shell runs what stands in `$(...)` or between backticks, quoted or not.
+    ['out="$(cd /x && git commit -m y 2>&1)"', ['/x']],
+    ['echo "$(git -C /x commit -m y)"', ['/x']],
+    ['echo "`cd /x; git commit -m y`"', ['/x']],
+    ['echo `cd /x; git commit -m y`', ['/x']],
+    ['echo `git -C /x commit -m y`', ['/x']],
+    ['echo "$(echo "$(git -C /x commit -m y)")"', ['/x']],
+    // It runs from where the shell stands, in a shell of its own: its moves end with it.
+    ['cd /a && echo "$(cd sub && git commit -m y)"', ['/a/sub']],
+    ['x="$(cd /x && pwd)"; git commit -m y', [SESSION]],
+    // A folder computed inside it is no better known than one computed outside.
+    ['echo "$(cd "$REPO" && git commit -m y)"', [UNKNOWN]],
+    // Single quotes and a backslash keep `$(` and a backtick as text.
+    ["echo '$(git -C /x commit -m y)'", []],
+    ['echo "\\$(git -C /x commit -m y)"', []],
+    ['git commit -m "docs: \\`git -C /x commit\\` reads /x"', [SESSION]],
+    // A substitution ends where the shell ends it: a bracket or a backtick in the lines of a
+    // here-document inside it is text, so a message may hold both.
+    ['gh pr create --body "$(cat <<\'EOF\'\n1) (`cd dir && git commit`)\nEOF\n)"', []],
+    ['git commit -m "$(cat <<\'EOF\'\nfeat: x\n\n1) use `git -C /x commit` :)\nEOF\n)"', [SESSION]],
+    // What stands inside a substitution belongs to it: its own backticks run where it has moved.
+    ['echo "$(cd /x && echo `git commit -m y`)"', ['/x']],
+  ]) {
+    assert.deepEqual(await commitsOf(command), folders, command)
+  }
+  assert.equal(isGitCommit('echo `git -C /x commit -m y`'), true)
 })
 
 test('[R5] a line joined with a backslash is one command', async () => {
