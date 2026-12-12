@@ -1,0 +1,11 @@
+{
+  "name": "@lodado/mobile-agent-testers-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude Code / Codex plugin for running AI exploratory testers on apps and websites.",
+  "license": "MIT",
+  "scripts": {
+    "lint": "eslint skills scripts",
+    "test": "node scripts/check-contract.mjs"
+  }
+}

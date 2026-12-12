@@ -1,0 +1,21 @@
+{
+  "name": "mobile-agent-testers",
+  "version": "0.1.0",
+  "description": "Set up and run AI exploratory testers on iOS apps and websites with pierridotite/mobile-agent-testers.",
+  "author": {
+    "name": "lodado",
+    "url": "https://github.com/lodado"
+  },
+  "homepage": "https://github.com/lodado/my-Vibe-Coding-Helper",
+  "repository": "https://github.com/lodado/my-Vibe-Coding-Helper",
+  "license": "MIT",
+  "keywords": ["mobile", "ios", "testing", "qa", "agents"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Mobile Agent Testers",
+    "shortDescription": "Run AI testers on apps and websites",
+    "category": "development",
+    "defaultPrompt": "Use $mobile-agent-testers to run AI testers on my iOS app or website.",
+    "websiteURL": "https://github.com/lodado/my-Vibe-Coding-Helper"
+  }
+}

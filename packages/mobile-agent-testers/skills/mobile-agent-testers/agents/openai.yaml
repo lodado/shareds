@@ -1,0 +1,4 @@
+interface:
+  display_name: Mobile Agent Testers
+  short_description: Set up and run AI testers on apps and websites
+  default_prompt: Use $mobile-agent-testers to run AI testers on my iOS app or website.
