@@ -179,6 +179,8 @@ importers:
 
   packages/lint-guard: {}
 
+  packages/mobile-agent-testers: {}
+
   packages/reference-driven-3d-character: {}
 
   packages/slack-dispatch:

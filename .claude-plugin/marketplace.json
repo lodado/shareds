@@ -6,7 +6,7 @@
     "name": "lodado",
     "url": "https://github.com/lodado"
   },
-  "version": "0.53.1",
+  "version": "0.54.0",
   "plugins": [
     {
       "name": "vibe-coding-helper",
@@ -187,6 +187,18 @@
       "category": "development",
       "homepage": "https://github.com/lodado/my-Vibe-Coding-Helper",
       "tags": ["app-research", "ux", "policy", "evidence"]
+    },
+    {
+      "name": "mobile-agent-testers",
+      "description": "Set up and run AI exploratory testers on iOS apps and websites with pierridotite/mobile-agent-testers.",
+      "version": "0.1.0",
+      "author": {
+        "name": "lodado"
+      },
+      "source": "./packages/mobile-agent-testers",
+      "category": "development",
+      "homepage": "https://github.com/lodado/my-Vibe-Coding-Helper",
+      "tags": ["mobile", "testing", "qa"]
     }
   ]
 }
