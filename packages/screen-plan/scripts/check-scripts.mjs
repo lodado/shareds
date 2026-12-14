@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+import { measureBoxes, snippet } from '../skills/screen-plan/scripts/measure.mjs'
+import { renderHtml, renderMarkdown } from '../skills/screen-plan/scripts/render.mjs'
+import { validateSpec } from '../skills/screen-plan/scripts/spec.mjs'
+
+const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)))
+const skillDirectory = join(packageDirectory, 'skills/screen-plan')
+const cli = join(skillDirectory, 'scripts/cli.mjs')
+const examplePath = join(skillDirectory, 'examples/study-room/screen-plan.json')
+
+const item = (n, extra = {}) => ({ n, name: `Item ${n}`, box: { x: 10, y: 10 * n, w: 20, h: 5 }, function: 'Shows a value.', ...extra })
+const capture = (id, state, items) => ({ id, state, caption: `${id} caption`, image: `shots/${id}.svg`, width: 390, height: 844, items })
+
+// Two screens joined by one main flow and one error flow, with every required state covered or waived.
+function validSpec() {
+  const waived = { empty: 'Always has content.', loading: 'Rendered from local data.', error: 'No request on this screen.' }
+  return {
+    title: 'Sample plan',
+    screens: [
+      {
+        id: 'S1',
+        name: 'List',
+        overview: 'First screen.',
+        notApplicable: { empty: waived.empty, loading: waived.loading },
+        captures: [
+          capture('S1-default', 'default', [
+            item(1),
+            item(2, { interaction: { trigger: 'Tap', response: 'Opens the detail.', to: 'S2' }, refs: ['P-01'] }),
+            item(3, { interaction: { trigger: 'Pull down', response: 'Shows the failure notice.', to: 'S1-error' } }),
+          ]),
+          capture('S1-error', 'error', [item(1, { interaction: { trigger: 'Tap', response: 'Loads the list again.', to: 'S1-default' } })]),
+        ],
+      },
+      {
+        id: 'S2',
+        name: 'Detail',
+        overview: 'Second screen.',
+        notApplicable: waived,
+        captures: [capture('S2-default', 'default', [item(1, { interaction: { trigger: 'Tap', response: 'Marks the row.' } }), item(2)])],
+      },
+    ],
+    policies: [{ id: 'P-01', topic: 'Access', rule: 'Signed-in members only.', source: 'Policy v1' }],
+    flows: [
+      { id: 'F1', name: 'Open a row', kind: 'main', goal: 'Reach the detail.', steps: [{ capture: 'S1-default', item: 2 }, { capture: 'S2-default', item: 1 }] },
+      { id: 'F2', name: 'Refresh fails', kind: 'error', goal: 'Recover.', steps: [{ capture: 'S1-default', item: 3 }, { capture: 'S1-error', item: 1 }] },
+    ],
+    decisions: [{ status: 'confirmed', topic: 'Row order', detail: 'Newest first.', source: 'Meeting 3' }],
+  }
+}
+
+const codes = (list) => list.map(({ code }) => code)
+function errorsAfter(mutate) {
+  const spec = validSpec()
+  mutate(spec)
+  return codes(validateSpec(spec).errors)
+}
+const firstItems = (spec) => spec.screens[0].captures[0].items
+
+const checks = {
+  'a complete spec has no errors and no warnings': () => {
+    assert.deepEqual(validateSpec(validSpec()), { errors: [], warnings: [] })
+  },
+  'a box is rejected just past the image edge and accepted on it': () => {
+    assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[0].box = { x: 80, y: 0, w: 20, h: 5 } }), [])
+    assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[0].box = { x: 80, y: 0, w: 20.01, h: 5 } }), ['box_out_of_range'])
+    assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[0].box = { x: 0, y: 0, w: 0, h: 5 } }), ['box_out_of_range'])
+  },
+  'item numbers must run 1..k without gaps or repeats': () => {
+    assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[2].n = 4 }), ['number_gap', 'unknown_item'])
+    assert.deepEqual(errorsAfter((spec) => { spec.screens[1].captures[0].items[1].n = 1 }), ['duplicate_number'])
+  },
+  'an item needs a function or an interaction, and an interaction needs both halves': () => {
+    assert.deepEqual(errorsAfter((spec) => { delete firstItems(spec)[0].function }), ['item_without_description'])
+    assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[1].interaction.response = ' ' }), ['incomplete_interaction'])
+  },
+  'targets, policy references and ids must resolve': () => {
+    assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[1].interaction.to = 'S9' }), ['unknown_target', 'broken_flow'])
+    assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[1].refs = ['P-99'] }), ['unknown_policy'])
+    assert.deepEqual(errorsAfter((spec) => { spec.screens[1].captures[0].id = 'S1' }), ['duplicate_id', 'unknown_capture'])
+  },
+  'a policy and a confirmed decision need a source': () => {
+    assert.deepEqual(errorsAfter((spec) => { spec.policies[0].source = '' }), ['policy_without_source'])
+    assert.deepEqual(errorsAfter((spec) => { delete spec.decisions[0].source }), ['decision_without_source'])
+    assert.deepEqual(errorsAfter((spec) => { spec.decisions[0] = { status: 'open', topic: 'Sort', detail: 'Waiting.' } }), [])
+  },
+  'a flow step must use an interactive item and land where the previous step leads': () => {
+    assert.deepEqual(errorsAfter((spec) => { spec.flows[0].steps[0].item = 1 }), ['step_without_interaction'])
+    assert.deepEqual(errorsAfter((spec) => { spec.flows[0].steps[1].capture = 'S1-error' }), ['broken_flow'])
+    // No `to` means the step stays on its screen, so the next step may not jump elsewhere.
+    assert.deepEqual(errorsAfter((spec) => { spec.flows[0].steps.push({ capture: 'S1-default', item: 2 }) }), ['broken_flow'])
+    // A `to` naming a capture pins that capture, not merely its screen.
+    assert.deepEqual(errorsAfter((spec) => { spec.flows[1].steps[1] = { capture: 'S1-default', item: 2 } }), ['broken_flow'])
+  },
+  'an alternative outcome opens a second route and needs both halves': () => {
+    const route = (spec) => {
+      firstItems(spec)[1].interaction.alternatives = [{ when: 'The row is gone', response: 'Shows the failure notice.', to: 'S1-error' }]
+      spec.flows[0].steps[1] = { capture: 'S1-error', item: 1 }
+      spec.flows.push({ id: 'F3', name: 'Detail', kind: 'alternative', steps: [{ capture: 'S2-default', item: 1 }] })
+    }
+    assert.deepEqual(errorsAfter(route), [])
+    const spec = validSpec()
+    route(spec)
+    const html = renderHtml(spec)
+    assert.equal(html.includes('<p class="sp-when">The row is gone</p><p><b>Tap</b> → Shows the failure notice.</p>'), true)
+    assert.equal(html.includes('<span class="sp-tag is-a">Otherwise</span>'), true)
+    assert.deepEqual(errorsAfter((broken) => { firstItems(broken)[1].interaction.alternatives = [{ when: 'Offline', to: 'S9' }] }), ['incomplete_interaction', 'unknown_target'])
+  },
+  'missing states, unvisited screens and a missing error flow are warnings': () => {
+    const spec = validSpec()
+    delete spec.screens[1].notApplicable.loading
+    spec.flows.pop()
+    spec.flows[0].steps.pop()
+    const result = validateSpec(spec)
+    assert.deepEqual(result.errors, [])
+    assert.deepEqual(codes(result.warnings), ['missing_state', 'unvisited_screen', 'no_error_flow'])
+  },
+  'malformed input is reported, not thrown': () => {
+    assert.deepEqual(codes(validateSpec(null).errors), ['invalid_spec'])
+    assert.deepEqual(codes(validateSpec({ title: 'x', screens: [] }).errors), ['no_screens'])
+    assert.deepEqual(codes(validateSpec({ title: 'x', screens: [{ id: 'S1', name: 'A', captures: [{ id: 'c', state: 'odd', image: 'a.png', width: 0, height: 10, items: 'no' }] }] }).errors), [
+      'invalid_state',
+      'invalid_size',
+      'invalid_items',
+    ])
+  },
+  'the page pairs every box with its item and escapes spec text': () => {
+    const spec = validSpec()
+    spec.title = 'Plan <script>alert(1)</script> & more'
+    firstItems(spec)[0].name = '"Quoted" <b>name</b>'
+    const html = renderHtml(spec)
+    assert.equal(html.startsWith('<!DOCTYPE html>'), true)
+    assert.equal(html.includes('<script>alert(1)</script>'), false)
+    assert.equal(html.includes('Plan &lt;script&gt;alert(1)&lt;/script&gt; &amp; more'), true)
+    assert.equal(html.includes('&quot;Quoted&quot; &lt;b&gt;name&lt;/b&gt;'), true)
+    assert.equal(html.match(/class="sp-box"/g).length, 6)
+    assert.equal(html.match(/<li class="sp-item"/g).length, 6)
+    assert.equal(html.match(/<li class="sp-step"/g).length, 4)
+    assert.equal(html.includes('id="item-S1-default-2"'), true)
+    assert.equal(html.includes('href="#item-S1-default-2"'), true)
+    assert.equal(html.includes('href="#policy-P-01"'), true)
+    assert.equal(html.includes('left:10%;top:20%;width:20%;height:5%'), true)
+  },
+  'images are referenced by path unless an inliner is given': () => {
+    assert.equal(renderHtml(validSpec()).includes('src="shots/S1-default.svg"'), true)
+    const inlined = renderHtml(validSpec(), { imageSource: (image) => `data:image/svg+xml;base64,${image.replace(/\W/g, '')}` })
+    assert.equal(inlined.includes('src="data:image/svg+xml;base64,shotsS1defaultsvg"'), true)
+    assert.equal(inlined.includes('src="shots/'), false)
+  },
+  'the page labels follow the spec language': () => {
+    assert.equal(renderHtml(validSpec()).includes('>Function<'), true)
+    assert.equal(renderHtml({ ...validSpec(), lang: 'ko' }).includes('>기능<'), true)
+  },
+  'markdown lists each capture as a table and each flow as steps': () => {
+    const markdown = renderMarkdown(validSpec())
+    assert.equal(markdown.includes('## S1. List'), true)
+    assert.equal(markdown.includes('| 2 | Item 2 | Shows a value. | Tap → Opens the detail. → S2 | P-01 |'), true)
+    assert.equal(markdown.includes('1. List / Item 2: Tap → Opens the detail.'), true)
+    const spec = validSpec()
+    firstItems(spec)[0].function = 'A | B\nC'
+    assert.equal(renderMarkdown(spec).includes('| 1 | Item 1 | A \\| B C |'), true)
+  },
+  'measured rectangles become percentages of the frame': () => {
+    const rects = { '#a': { left: 139, top: 211, width: 78, height: 42.2 }, '#frame': { left: 100, top: 0, width: 390, height: 844 } }
+    const page = { querySelector: (selector) => (rects[selector] ? { getBoundingClientRect: () => rects[selector] } : null) }
+    assert.deepEqual(measureBoxes(['#a', '#missing'], '#frame', page), {
+      boxes: { '#a': { x: 10, y: 25, w: 20, h: 5 } },
+      missing: ['#missing'],
+    })
+    assert.equal(snippet(['#a'], '#frame'), `(${measureBoxes.toString()})(["#a"], "#frame", document)`)
+  },
+  'the bundled example is valid and renders': async () => {
+    const example = JSON.parse(await readFile(examplePath, 'utf8'))
+    assert.deepEqual(validateSpec(example), { errors: [], warnings: [] })
+    assert.equal(renderHtml(example).includes('class="sp-flow"'), true)
+  },
+  'the CLI writes a self-contained page and refuses an invalid spec': async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'screen-plan-'))
+    try {
+      const output = join(directory, 'plan.html')
+      execFileSync(process.execPath, [cli, 'render', examplePath, output, '--inline'])
+      const html = await readFile(output, 'utf8')
+      assert.equal(html.includes('src="data:image/svg+xml;base64,'), true)
+      assert.equal(/src="(?!data:)/.test(html), false)
+
+      const broken = join(directory, 'broken.json')
+      await writeFile(broken, JSON.stringify({ title: 'x', screens: [] }))
+      assert.throws(() => execFileSync(process.execPath, [cli, 'validate', broken], { stdio: 'pipe' }), /no_screens/)
+      assert.throws(() => execFileSync(process.execPath, [cli, 'render', broken, join(directory, 'no.html')], { stdio: 'pipe' }), /no_screens/)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+}
+
+for (const [name, check] of Object.entries(checks)) {
+  try {
+    await check()
+  } catch (error) {
+    error.message = `${name}\n${error.message}`
+    throw error
+  }
+}
+process.stdout.write(`${Object.keys(checks).length} checks passed\n`)

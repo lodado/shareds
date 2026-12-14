@@ -6,7 +6,7 @@
     "name": "lodado",
     "url": "https://github.com/lodado"
   },
-  "version": "0.54.0",
+  "version": "0.55.0",
   "plugins": [
     {
       "name": "vibe-coding-helper",
@@ -199,6 +199,18 @@
       "category": "development",
       "homepage": "https://github.com/lodado/my-Vibe-Coding-Helper",
       "tags": ["mobile", "testing", "qa"]
+    },
+    {
+      "name": "screen-plan",
+      "description": "Numbered screen plans: every capture annotated with function, interaction and policy, joined into flows, checked and rendered as one page.",
+      "version": "0.1.0",
+      "author": {
+        "name": "lodado"
+      },
+      "source": "./packages/screen-plan",
+      "category": "development",
+      "homepage": "https://github.com/lodado/my-Vibe-Coding-Helper",
+      "tags": ["planning", "ux", "flow", "annotation", "spec"]
     }
   ]
 }

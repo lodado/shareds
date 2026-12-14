@@ -1,0 +1,11 @@
+{
+  "name": "@lodado/screen-plan-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude Code / Codex plugin for numbered screen plans with flows, interactions and policies.",
+  "license": "MIT",
+  "scripts": {
+    "lint": "eslint skills scripts",
+    "test": "node scripts/check-contract.mjs && node scripts/check-scripts.mjs"
+  }
+}

@@ -183,6 +183,8 @@ importers:
 
   packages/reference-driven-3d-character: {}
 
+  packages/screen-plan: {}
+
   packages/slack-dispatch:
     devDependencies:
       '@types/node':

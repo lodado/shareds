@@ -1,0 +1,21 @@
+{
+  "name": "screen-plan",
+  "version": "0.1.0",
+  "description": "Numbered screen plans: every capture annotated with function, interaction and policy, joined into flows, checked and rendered as one page.",
+  "author": {
+    "name": "lodado",
+    "url": "https://github.com/lodado"
+  },
+  "homepage": "https://github.com/lodado/my-Vibe-Coding-Helper",
+  "repository": "https://github.com/lodado/my-Vibe-Coding-Helper",
+  "license": "MIT",
+  "keywords": ["planning", "ux", "flow", "annotation", "spec", "storyboard"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Screen Plan",
+    "shortDescription": "Annotate screens and flows into one plan page",
+    "category": "development",
+    "defaultPrompt": "Use $screen-plan to turn these screens into a numbered screen plan with flows.",
+    "websiteURL": "https://github.com/lodado/my-Vibe-Coding-Helper"
+  }
+}
