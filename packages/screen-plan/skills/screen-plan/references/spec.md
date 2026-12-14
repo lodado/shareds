@@ -15,7 +15,7 @@ screen id and a capture id may not be equal: an interaction's `to` names either.
 | `screens[].notApplicable`      | no       | `{ "empty" \| "loading" \| "error": "reason" }` for a state the screen lacks   |
 | `screens[].captures[].id`      | yes      |                                                                                |
 | `captures[].state`             | yes      | `default`, `empty`, `loading`, `error`, `partial`, `success`, `overlay`        |
-| `captures[].image`             | yes      | Path relative to the plan file: svg, png, jpg, webp or gif                     |
+| `captures[].image`             | yes      | Path inside the plan file's folder: svg, png, jpg, webp, gif                   |
 | `captures[].width`, `.height`  | yes      | Image size in pixels                                                           |
 | `captures[].caption`           | no       | What this capture shows that the state name does not                           |
 | `captures[].items[].n`         | yes      | 1, 2, 3 ... with no gap inside one capture                                     |

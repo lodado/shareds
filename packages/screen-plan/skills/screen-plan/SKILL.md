@@ -20,22 +20,28 @@ has decided goes into the plan as an open decision, never as a policy.
 1. **Scope.** List the screens and what each one rests on: a running build or mockup, a design export, a screenshot, a
    requirement text, or your own proposal. Say which in the plan's `summary`. If the user named no output folder, write
    beside the sources in a new `screen-plan/` folder.
-2. **Capture every state.** One image per state of a screen, not one per screen. For each screen ask for the empty,
+2. **Clean the screens that are yours.** When this task also makes or changes the screens (a draft, a mockup, a
+   prototype) and the `unslop-ui` skill is installed, run it on those screens before capturing: a capture freezes
+   whatever copy and decoration the screen holds, and the plan then explains them as if they were intended. Its rules
+   are for the screens only. The page's numbered boxes and lists carry the item numbers and are not decoration. Do not
+   install the skill; without it, say in the report that the screens were not cleaned. Leave screens you were only
+   asked to document as they are.
+3. **Capture every state.** One image per state of a screen, not one per screen. For each screen ask for the empty,
    loading and error states; add a capture, or write under `notApplicable` why the screen has none. Draw or invent a
    missing state only when the user asked for proposals, and name it as proposed in its caption.
-3. **Number.** Give a number to what a person can act on or must read to decide. Follow reading order, a container
+4. **Number.** Give a number to what a person can act on or must read to decide. Follow reading order, a container
    before its parts. A state capture numbers only what differs from the default capture.
-4. **Place the boxes.** Measure them from the page when it runs; estimate them from the image when it does not. Either
+5. **Place the boxes.** Measure them from the page when it runs; estimate them from the image when it does not. Either
    way look at the rendered result before reporting. Read [`references/boxes.md`](references/boxes.md) first.
-5. **Write each number.** A function, an interaction, a policy, or any mix. Read
+6. **Write each number.** A function, an interaction, a policy, or any mix. Read
    [`references/writing.md`](references/writing.md) first: it holds the form of an interaction, the timing and
    repeat rules a response must state, and where a policy ends and a guess begins.
-6. **Join the flows.** The main path first, then an error path for every step that sends a request or cannot be
+7. **Join the flows.** The main path first, then an error path for every step that sends a request or cannot be
    undone, then the alternatives. Each step points at a numbered item that has an interaction. Ask the four
    walkthrough questions in `references/writing.md` at every step.
-7. **Record policies and decisions.** A rule used by two or more items moves to `policies` and is cited by id. Every
+8. **Record policies and decisions.** A rule used by two or more items moves to `policies` and is cited by id. Every
    policy and every confirmed decision names its source.
-8. **Check, render, look.** Run the commands below. Fix every error. For each warning either add what is missing or
+9. **Check, render, look.** Run the commands below. Fix every error. For each warning either add what is missing or
    write the reason it does not apply. Then open the page once and confirm each box frames its element.
 
 ## Commands
@@ -66,5 +72,5 @@ see whether a box sits on the right element or whether a sentence is true.
 ## Report
 
 Give the paths of the plan, the page and the Markdown; the counts of screens, captures, numbered items and flows; the
-`validate` result with any warnings left and why; how the boxes were placed (measured or estimated); and what is still
-an open decision.
+`validate` result with any warnings left and why; how the boxes were placed (measured or estimated); whether screens
+made in this task were cleaned with `unslop-ui`; and what is still an open decision.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
@@ -192,6 +192,24 @@ const checks = {
       await writeFile(broken, JSON.stringify({ title: 'x', screens: [] }))
       assert.throws(() => execFileSync(process.execPath, [cli, 'validate', broken], { stdio: 'pipe' }), /no_screens/)
       assert.throws(() => execFileSync(process.execPath, [cli, 'render', broken, join(directory, 'no.html')], { stdio: 'pipe' }), /no_screens/)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+  'inlining refuses an image outside the plan folder, by path or through a link': async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'screen-plan-'))
+    try {
+      await mkdir(join(directory, 'plan'))
+      await writeFile(join(directory, 'secret.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><!-- outside --></svg>')
+      await symlink(join(directory, 'secret.svg'), join(directory, 'plan/link.svg'))
+      const output = join(directory, 'plan/out.html')
+      for (const image of ['../secret.svg', join(directory, 'secret.svg'), 'link.svg']) {
+        const spec = validSpec()
+        for (const shot of spec.screens.flatMap((screen) => screen.captures)) shot.image = image
+        await writeFile(join(directory, 'plan/plan.json'), JSON.stringify(spec))
+        assert.throws(() => execFileSync(process.execPath, [cli, 'render', join(directory, 'plan/plan.json'), output, '--inline'], { stdio: 'pipe' }), /outside the plan's folder/, image)
+        await assert.rejects(access(output), image)
+      }
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
