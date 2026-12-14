@@ -49,6 +49,7 @@
 | [`test`](packages/test/skills/test/SKILL.md)                                                                            | 프론트엔드 동작과 회귀 오류를 확인하는 자동화 테스트를 작성·실행해요.                            |
 | [`frontend-visual-qa`](packages/frontend-visual-qa/skills/frontend-visual-qa/SKILL.md)                                  | 승인된 화면 기준과 실제 브라우저 동작을 비교해 시각적 오류를 찾아요.                             |
 | [`mobile-agent-testers`](packages/mobile-agent-testers/skills/mobile-agent-testers/SKILL.md)                            | 페르소나 AI 테스터를 iOS 앱과 웹사이트에 돌리는 설정과 실행법을 알려 줘요.                       |
+| [`screen-plan`](packages/screen-plan/skills/screen-plan/SKILL.md)                                                       | 화면 캡처에 번호를 붙이고 번호별 기능·인터랙션·정책과 흐름을 한 페이지 기획서로 만들어요.        |
 | [`reference-driven-figma-design`](packages/frontend-interface-design/skills/reference-driven-figma-design/SKILL.md)     | 레퍼런스와 디자인 시스템을 바탕으로 편집 가능한 Figma 화면을 만들어요.                           |
 | [`reference-driven-3d-character`](packages/reference-driven-3d-character/skills/reference-driven-3d-character/SKILL.md) | 레퍼런스 기반 3D 캐릭터의 도안·모델·요청한 동작을 만들고 단계별로 검수해요.                      |
 | [`game-interface-design`](packages/game-interface-design/skills/game-interface-design/SKILL.md)                         | 게임 요청을 기획·Figma·Three.js 구현·도트 애니메이션·고양이 동작 중 맞는 스킬로 연결해요.        |
@@ -94,6 +95,7 @@ agent-memory
 developer-agents
 harness-team
 mobile-agent-testers
+screen-plan
 ```
 
 패키지 안에 `.claude-plugin/plugin.json`이랑 `.codex-plugin/plugin.json`이 같이 들어 있어요.
@@ -257,6 +259,7 @@ npm으로 나갈 것들이에요.
 | [`harness-team`](packages/harness-team)                                   | 직접 실행, 위험 작업·요청 시 별도 자기 검토, 먼저 고치는 carry-over                                                                                |
 | [`app-research`](packages/app-research)                                   | 앱 조사: 게이트를 거친 기기 탐색, 화면·전이 그래프, 근거에 묶인 기능·정책                                                                          |
 | [`mobile-agent-testers`](packages/mobile-agent-testers)                   | AI 탐색 테스터(iOS 앱·웹사이트) 설정과 실행                                                                                                        |
+| [`screen-plan`](packages/screen-plan)                                     | 번호 붙인 화면 기획서: 캡처·기능·인터랙션·정책·흐름을 검사하고 한 페이지로 렌더                                                                    |
 
 ## 개발
 

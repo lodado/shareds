@@ -1,0 +1,4 @@
+interface:
+  display_name: Screen Plan
+  short_description: Annotate screens and flows into one plan page
+  default_prompt: Use $screen-plan to turn these screens into a numbered screen plan with flows.
