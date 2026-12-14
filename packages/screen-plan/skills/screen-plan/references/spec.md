@@ -42,27 +42,27 @@ screen (when it is a screen), or on the same screen (when there is none). The pa
 that leads to the next one; an outcome that names the next capture is shown over one that only stays on the screen.
 
 After a step whose outcome has a `to`, the page and the Markdown also show what the move passes: the `loading`
-capture of the screen it lands on and, beside it, that screen's first `error` capture as what a failed load shows.
-Nothing is added for a screen without a `loading` capture, or for a `to` that names an `overlay` capture. No field
+capture of the screen it lands on and, beside it, that screen's first `error` capture as what a failed load shows
+(left out when the move itself lands on an error capture). Nothing is added for a screen without a `loading` capture, or for a `to` that names an `overlay` capture. No field
 turns this on: capture the states and the flows show them.
 
 ## Errors
 
-| Code                                                                               | Fix                                                                                                                     |
-| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `invalid_spec`, `missing_title`, `invalid_lang`, `no_screens`, `invalid_screen`    | Top-level shape; `lang` is `en` or `ko`                                                                                 |
-| `missing_id`, `invalid_id`, `duplicate_id`, `missing_name`                         | An id holds only letters, digits, `-` and `_`, and is unique across screens and captures, and within policies and flows |
-| `no_captures`, `invalid_capture`, `invalid_state`, `missing_image`, `invalid_size` | Capture fields; `width` and `height` are numbers                                                                        |
-| `invalid_text`, `invalid_waiver`                                                   | An optional field holds something other than text; `notApplicable` is not a state-to-reason map                         |
-| `invalid_items`, `invalid_number`, `duplicate_number`, `number_gap`                | Numbers run 1..k                                                                                                        |
-| `box_out_of_range`                                                                 | The box leaves the image, or has no width or height                                                                     |
-| `item_without_description`, `incomplete_interaction`                               | Write the function, or both the trigger and the response                                                                |
-| `unknown_target`, `unknown_policy`                                                 | `to` or `refs` names an id that does not exist                                                                          |
-| `invalid_policy`, `policy_without_source`                                          | A policy needs an id, a rule and a source                                                                               |
-| `invalid_flow`, `empty_flow`, `unknown_capture`, `unknown_item`                    | Flow fields                                                                                                             |
-| `step_without_interaction`                                                         | The step points at an item that only has a function                                                                     |
-| `broken_flow`                                                                      | The step is not where the previous step leads                                                                           |
-| `invalid_decision`, `decision_without_source`                                      | Decision fields; a confirmed decision needs a source                                                                    |
+| Code                                                                               | Fix                                                                                                                            |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `invalid_spec`, `missing_title`, `invalid_lang`, `no_screens`, `invalid_screen`    | Top-level shape; `lang` is `en` or `ko`                                                                                        |
+| `missing_id`, `invalid_id`, `duplicate_id`, `missing_name`                         | An id holds only letters, digits, `-` and `_`, and is unique across screens and captures, and within policies and flows        |
+| `no_captures`, `invalid_capture`, `invalid_state`, `missing_image`, `invalid_size` | Capture fields; `width` and `height` are numbers                                                                               |
+| `invalid_text`, `invalid_waiver`                                                   | An optional field holds something other than text; `notApplicable` is not a map from `empty`, `loading` or `error` to a reason |
+| `invalid_items`, `invalid_number`, `duplicate_number`, `number_gap`                | Numbers run 1..k                                                                                                               |
+| `box_out_of_range`                                                                 | The box leaves the image, or has no width or height                                                                            |
+| `item_without_description`, `incomplete_interaction`                               | Write the function, or both the trigger and the response                                                                       |
+| `unknown_target`, `unknown_policy`                                                 | `to` or `refs` names an id that does not exist                                                                                 |
+| `invalid_policy`, `policy_without_source`                                          | A policy needs an id, a rule and a source                                                                                      |
+| `invalid_flow`, `empty_flow`, `unknown_capture`, `unknown_item`                    | Flow fields                                                                                                                    |
+| `step_without_interaction`                                                         | The step points at an item that only has a function                                                                            |
+| `broken_flow`                                                                      | The step is not where the previous step leads                                                                                  |
+| `invalid_decision`, `decision_without_source`                                      | Decision fields; a confirmed decision needs a source                                                                           |
 
 ## Warnings
 

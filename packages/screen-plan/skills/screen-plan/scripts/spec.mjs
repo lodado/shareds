@@ -53,7 +53,7 @@ export function leadsTo(index, outcome, from, next) {
 
 /**
  * What a move passes on the way: the loading capture of the screen it lands on, and the error capture
- * that screen shows when the load fails. An outcome that stays, one that opens an overlay over a screen
+ * that screen shows when the load fails (none when the move lands on an error capture). An outcome that stays, one that opens an overlay over a screen
  * already drawn, and a screen without a loading capture pass nothing.
  */
 export function waypoints(index, outcome) {
@@ -62,7 +62,9 @@ export function waypoints(index, outcome) {
   if (!target || target.capture?.state === 'overlay') return {}
   const other = (state) => target.screen.captures.find((capture) => capture.state === state && capture !== target.capture)
   const loading = other('loading')
-  return loading ? { loading, error: other('error') } : {}
+  if (!loading) return {}
+  // Landing on an error capture is already the failure; another error capture beside it would be a guess.
+  return target.capture?.state === 'error' ? { loading } : { loading, error: other('error') }
 }
 
 /** Optional prose must still be prose: an object or a number here would print as itself on the page. */
@@ -146,7 +148,8 @@ function checkCapture(capture, path, index, ids, report) {
 
 function checkStates(screen, path, report, warn) {
   const waived = screen.notApplicable
-  if (waived !== undefined && (!isObject(waived) || !Object.values(waived).every(isText))) {
+  const reasons = isObject(waived) ? Object.entries(waived) : []
+  if (waived !== undefined && (!isObject(waived) || !reasons.every(([state, reason]) => REQUIRED_STATES.includes(state) && isText(reason)))) {
     report('invalid_waiver', path, 'notApplicable must map a state to the reason the screen has none.')
   }
   for (const state of REQUIRED_STATES) {

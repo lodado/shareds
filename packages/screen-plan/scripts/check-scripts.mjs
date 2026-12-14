@@ -134,7 +134,7 @@ const checks = {
     const html = renderHtml(spec)
     const between = (from, to) => html.slice(html.indexOf(from), html.indexOf(to))
     const opening = between('id="step-F1-1"', 'id="step-F1-2"')
-    assert.equal(opening.includes('<li class="sp-pass">'), true)
+    assert.equal(opening.includes('<li class="sp-pass"><span class="sp-node" aria-hidden="true"></span><a class="sp-thumb" href="#capture-S2-loading"'), true)
     assert.equal(opening.includes('href="#capture-S2-loading"'), true)
     assert.equal(opening.includes('<span class="sp-state is-loading">Loading</span> While it loads'), true)
     assert.equal(opening.includes('href="#capture-S2-error"'), true)
@@ -150,6 +150,19 @@ const checks = {
     assert.equal(closing.includes('href="#capture-S2-loading"'), true)
     assert.equal(closing.includes('href="#capture-S2-error"'), true)
     assert.equal(renderMarkdown(spec).includes('1. List / Item 2: Tap → Opens the detail.\n   - While it loads: S2-loading. If it fails: S2-error.'), true)
+    // A move that lands on one of several error captures does not show another of them as its failure.
+    const failed = build()
+    failed.screens[1].captures.push(capture('S2-offline', 'error', [item(1, { interaction: { trigger: 'Tap', response: 'Loads again.', to: 'S2-default' } })]))
+    firstItems(failed)[1].interaction.to = 'S2-offline'
+    failed.flows[0].steps[1] = { capture: 'S2-offline', item: 1 }
+    const landed = renderHtml(failed)
+    const first = landed.slice(landed.indexOf('id="step-F1-1"'), landed.indexOf('id="step-F1-2"'))
+    assert.equal(first.includes('href="#capture-S2-loading"'), true)
+    assert.equal(first.includes('If it fails'), false)
+    // The Markdown line stays inside its list item when the step number has two digits.
+    const long = build()
+    long.flows[0].steps = [...Array.from({ length: 9 }, () => ({ capture: 'S2-default', item: 1 })), { capture: 'S2-error', item: 1 }]
+    assert.equal(renderMarkdown(long).includes('10. Detail / Item 1: Tap → Loads again.\n    - While it loads: S2-loading.'), true)
     // A move that names an overlay capture opens it over a screen that is already drawn.
     const overlay = build()
     overlay.screens[1].captures[0].state = 'overlay'
@@ -180,6 +193,8 @@ const checks = {
     assert.deepEqual(errorsAfter((spec) => { spec.lang = 'constructor' }), ['invalid_lang'])
     assert.deepEqual(errorsAfter((spec) => { spec.flows[0].id = 'F"1' }), ['invalid_id'])
     assert.deepEqual(errorsAfter((spec) => { spec.screens[1].notApplicable = 'none' }), ['invalid_waiver'])
+    assert.deepEqual(errorsAfter((spec) => { spec.screens[1].notApplicable.toString = 'Not a state.' }), ['invalid_waiver'])
+    assert.deepEqual(errorsAfter((spec) => { spec.screens[1].notApplicable.success = 'Only the three required states can be waived.' }), ['invalid_waiver'])
     assert.deepEqual(errorsAfter((spec) => { spec.screens[0].captures[0].caption = { text: 'x' } }), ['invalid_text'])
     assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[1].interaction.alternatives = { when: 'a', response: 'b' } }), ['incomplete_interaction'])
     assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[1].refs = 'P-01' }), ['unknown_policy'])

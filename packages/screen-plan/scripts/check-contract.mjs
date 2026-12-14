@@ -16,12 +16,13 @@ assert.match(skill, /never\s+as\s+a\s+policy/)
 assert.match(skill, /A\s+page\s+that\s+renders\s+is\s+not\s+a\s+correct\s+plan/)
 assert.match(skill, /Estimated\s+boxes\s+and\s+proposed\s+states\s+are\s+reported\s+as\s+such/)
 assert.match(skill, /do\s+not\s+publish\s+or\s+upload/)
-assert.match(skill, /the\s+`unslop-ui`\s+skill\s+is\s+installed,\s+run\s+it\s+on\s+those\s+screens\s+before\s+capturing/)
+assert.match(skill, /load\s+the\s+`unslop-ui`\s+skill\s+and\s+run\s+it\s+on\s+those\s+screens\s+before\s+capturing/)
+assert.match(skill, /load\s+`unslop-ui`\s+and\s+run\s+it\s+over\s+that\s+surface/)
 assert.match(skill, /Do\s+not\s+install\s+the\s+skill/)
 
 // Every file the skill points at must ship with it.
 const links = [...skill.matchAll(/\]\(((?:references|examples|scripts)\/[^)]+)\)/g)].map(([, path]) => path)
-assert.deepEqual([...new Set(links)].sort(), ['examples/study-room/screen-plan.json', 'references/boxes.md', 'references/spec.md', 'references/writing.md'])
+assert.deepEqual([...new Set(links)].sort(), ['examples/study-room/screen-plan.json', 'references/boxes.md', 'references/presentation.md', 'references/spec.md', 'references/writing.md'])
 await Promise.all(links.map((path) => access(join(skillDirectory, path))))
 
 // The field reference must name every value the validator accepts, and every code it can report.

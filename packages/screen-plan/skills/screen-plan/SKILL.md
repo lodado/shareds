@@ -21,11 +21,11 @@ has decided goes into the plan as an open decision, never as a policy.
    requirement text, or your own proposal. Say which in the plan's `summary`. If the user named no output folder, write
    beside the sources in a new `screen-plan/` folder.
 2. **Clean the screens that are yours.** When this task also makes or changes the screens (a draft, a mockup, a
-   prototype) and the `unslop-ui` skill is installed, run it on those screens before capturing: a capture freezes
-   whatever copy and decoration the screen holds, and the plan then explains them as if they were intended. Its rules
-   are for the screens only. The page's numbered boxes and lists carry the item numbers and are not decoration. Do not
-   install the skill; without it, say in the report that the screens were not cleaned. Leave screens you were only
-   asked to document as they are.
+   prototype), load the `unslop-ui` skill and run it on those screens before capturing: a capture freezes whatever
+   copy and decoration the screen holds, and the plan then explains them as if they were intended. Item numbers,
+   callout boxes and the numbered lists are content, not decoration. Do not install the skill; when it is not
+   available, say in the report that the screens were not cleaned. Leave screens you were only asked to document as
+   they are.
 3. **Capture every state.** One image per state of a screen, not one per screen. For each screen ask for the empty,
    loading and error states; add a capture, or write under `notApplicable` why the screen has none. Draw or invent a
    missing state only when the user asked for proposals, and name it as proposed in its caption. A loading state you
@@ -44,6 +44,11 @@ has decided goes into the plan as an open decision, never as a policy.
    policy and every confirmed decision names its source.
 9. **Check, render, look.** Run the commands below. Fix every error. For each warning either add what is missing or
    write the reason it does not apply. Then open the page once and confirm each box frames its element.
+
+The page `render` writes is the plan's look: a numbered rail per flow with the loading and error captures a move
+passes, and each capture beside its numbered list. When the plan has to live somewhere else (a design canvas, a
+slide, a document), read [`references/presentation.md`](references/presentation.md) and build it to those rules, then
+load `unslop-ui` and run it over that surface.
 
 ## Commands
 
@@ -76,4 +81,4 @@ see whether a box sits on the right element or whether a sentence is true.
 
 Give the paths of the plan, the page and the Markdown; the counts of screens, captures, numbered items and flows; the
 `validate` result with any warnings left and why; how the boxes were placed (measured or estimated); whether screens
-made in this task were cleaned with `unslop-ui`; and what is still an open decision.
+and hand-built surfaces made in this task were cleaned with `unslop-ui`; and what is still an open decision.
