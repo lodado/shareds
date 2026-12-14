@@ -28,7 +28,8 @@ has decided goes into the plan as an open decision, never as a policy.
    asked to document as they are.
 3. **Capture every state.** One image per state of a screen, not one per screen. For each screen ask for the empty,
    loading and error states; add a capture, or write under `notApplicable` why the screen has none. Draw or invent a
-   missing state only when the user asked for proposals, and name it as proposed in its caption.
+   missing state only when the user asked for proposals, and name it as proposed in its caption. A loading state you
+   draw is a skeleton with the default capture's layout: the same blocks at the same positions.
 4. **Number.** Give a number to what a person can act on or must read to decide. Follow reading order, a container
    before its parts. A state capture numbers only what differs from the default capture.
 5. **Place the boxes.** Measure them from the page when it runs; estimate them from the image when it does not. Either

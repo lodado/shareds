@@ -77,6 +77,12 @@ cancelled and the slot reopens."
 Every screen needs `empty`, `loading` and `error`, or a sentence under `notApplicable` saying why it has none. "Not
 designed yet" is not a reason: that is an open decision.
 
+A `loading` capture you draw or propose is a skeleton of the `default` capture: each block that waits for data is a
+grey shape at the same position and size as the loaded block, and whatever needs no request (titles, filters,
+navigation) is drawn as it is. A loading capture laid out differently from its loaded screen shows a jump the product
+would have to make. An `error` capture keeps the same frame and puts the notice and its way out where the content
+would be.
+
 ## Flows
 
 A flow is one goal, from where the person starts to a result they can see. Each step is a numbered item with an

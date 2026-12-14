@@ -39,7 +39,12 @@ An item needs a function, an interaction, or both.
 A step leads to the target of one of its item's outcomes: the usual `to`, or an alternative's `to`. An outcome with
 no `to` stays on the same screen. The next step must be on that capture (when the target is a capture), on that
 screen (when it is a screen), or on the same screen (when there is none). The page shows, at each step, the outcome
-that leads to the next one.
+that leads to the next one; an outcome that names the next capture is shown over one that only stays on the screen.
+
+After a step whose outcome has a `to`, the page and the Markdown also show what the move passes: the `loading`
+capture of the screen it lands on and, beside it, that screen's first `error` capture as what a failed load shows.
+Nothing is added for a screen without a `loading` capture, or for a `to` that names an `overlay` capture. No field
+turns this on: capture the states and the flows show them.
 
 ## Errors
 

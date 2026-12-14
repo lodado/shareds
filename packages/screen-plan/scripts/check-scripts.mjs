@@ -112,6 +112,50 @@ const checks = {
     spec.flows[0].steps[0].note = 'Seen once in testing.'
     assert.equal(renderMarkdown(spec).includes('1. List / Item 2: [The row is gone] Tap → Shows the failure notice. (Seen once in testing.)'), true)
     assert.deepEqual(errorsAfter((broken) => { firstItems(broken)[1].interaction.alternatives = [{ when: 'Offline', to: 'S9' }] }), ['incomplete_interaction', 'unknown_target'])
+    // A result that names the next capture is shown over the usual one, which merely stays on the screen.
+    const stays = validSpec()
+    firstItems(stays)[2].interaction = { trigger: 'Pull down', response: 'Refreshes the list.', alternatives: [{ when: 'Offline', response: 'Shows the failure notice.', to: 'S1-error' }] }
+    assert.deepEqual(validateSpec(stays).errors, [])
+    assert.equal(renderHtml(stays).includes('<p class="sp-when">Offline</p><p><b>Pull down</b> → Shows the failure notice.</p>'), true)
+    assert.equal(renderMarkdown(stays).includes('1. List / Item 3: [Offline] Pull down → Shows the failure notice.'), true)
+  },
+  'a move shows the loading and error captures of the screen it lands on': () => {
+    const build = () => {
+      const spec = validSpec()
+      spec.screens[1].notApplicable = { empty: 'Always has content.' }
+      spec.screens[1].captures.push(
+        capture('S2-loading', 'loading', [item(1)]),
+        capture('S2-error', 'error', [item(1, { interaction: { trigger: 'Tap', response: 'Loads again.', to: 'S2-default' } })]),
+      )
+      return spec
+    }
+    const spec = build()
+    assert.deepEqual(validateSpec(spec), { errors: [], warnings: [] })
+    const html = renderHtml(spec)
+    const between = (from, to) => html.slice(html.indexOf(from), html.indexOf(to))
+    const opening = between('id="step-F1-1"', 'id="step-F1-2"')
+    assert.equal(opening.includes('<li class="sp-pass">'), true)
+    assert.equal(opening.includes('href="#capture-S2-loading"'), true)
+    assert.equal(opening.includes('<span class="sp-state is-loading">Loading</span> While it loads'), true)
+    assert.equal(opening.includes('href="#capture-S2-error"'), true)
+    assert.equal(opening.includes('<span class="sp-state is-error">Error</span> If it fails'), true)
+    // The second step stays on its screen, so nothing is loaded after it.
+    assert.equal(between('id="step-F1-2"', 'id="flow-F2"').includes('sp-pass'), false)
+    // A screen with an error capture but no loading capture is not loaded on the way in, so nothing can fail.
+    assert.equal(between('id="step-F2-1"', 'id="screen-S1"').includes('sp-pass'), false)
+    // The last step of a flow moves too.
+    spec.flows.push({ id: 'F3', name: 'Retry', kind: 'error', steps: [{ capture: 'S2-error', item: 1 }] })
+    const retried = renderHtml(spec)
+    const closing = retried.slice(retried.indexOf('id="step-F3-1"'), retried.indexOf('id="screen-S1"'))
+    assert.equal(closing.includes('href="#capture-S2-loading"'), true)
+    assert.equal(closing.includes('href="#capture-S2-error"'), true)
+    assert.equal(renderMarkdown(spec).includes('1. List / Item 2: Tap → Opens the detail.\n   - While it loads: S2-loading. If it fails: S2-error.'), true)
+    // A move that names an overlay capture opens it over a screen that is already drawn.
+    const overlay = build()
+    overlay.screens[1].captures[0].state = 'overlay'
+    firstItems(overlay)[1].interaction.to = 'S2-default'
+    const drawn = renderHtml(overlay)
+    assert.equal(drawn.slice(drawn.indexOf('id="step-F1-1"'), drawn.indexOf('id="step-F1-2"')).includes('sp-pass'), false)
   },
   'missing states, unvisited screens and a missing error flow are warnings': () => {
     const spec = validSpec()

@@ -1,4 +1,4 @@
-import { indexSpec, leadsTo, outcomes, resolveTarget } from './spec.mjs'
+import { indexSpec, leadsTo, outcomes, resolveTarget, waypoints } from './spec.mjs'
 
 const LABELS = {
   en: {
@@ -15,6 +15,8 @@ const LABELS = {
     goesTo: 'Goes to',
     staysHere: 'Stays on this screen',
     ends: 'End of flow',
+    whileLoading: 'While it loads',
+    onFailure: 'If it fails',
     notApplicable: 'not applicable',
     updated: 'Updated',
     kinds: { main: 'Main', alternative: 'Alternative', error: 'Error' },
@@ -36,6 +38,8 @@ const LABELS = {
     goesTo: '이동',
     staysHere: '같은 화면에 머묾',
     ends: '흐름 끝',
+    whileLoading: '불러오는 동안',
+    onFailure: '실패하면',
     notApplicable: '해당 없음',
     updated: '최근 정리',
     kinds: { main: '기본', alternative: '대안', error: '오류' },
@@ -121,14 +125,37 @@ function screenHtml(context, screen) {
 
 // The image is inset by `pad` on every side so a number badge on an edge element is not clipped.
 const THUMB = { width: 176, maxHeight: 280, pad: 12 }
+const PASS = { width: 116, maxHeight: 150, pad: 8 }
+
+/** How far a capture drawn `size.width` wide slides up so `box` sits in the middle of the window. */
+function windowOn(capture, box, size) {
+  const fullHeight = (size.width * capture.height) / capture.width
+  const height = Math.min(fullHeight, size.maxHeight)
+  const centre = box ? ((box.y + box.h / 2) / 100) * fullHeight : 0
+  return { height: Math.round(height) + size.pad * 2, offset: Math.round(Math.min(Math.max(centre - height / 2, 0), fullHeight - height)) }
+}
+
+const thumbImage = (context, capture) => `<img src="${esc(context.imageSource(capture.image))}" alt="" width="${capture.width}" height="${capture.height}" loading="lazy">`
 
 /** A fixed-width thumbnail of the step's capture, slid vertically so the marked item stays in view. */
 function thumbHtml(context, capture, item) {
-  const fullHeight = (THUMB.width * capture.height) / capture.width
-  const height = Math.min(fullHeight, THUMB.maxHeight)
-  const centre = ((item.box.y + item.box.h / 2) / 100) * fullHeight
-  const offset = Math.round(Math.min(Math.max(centre - height / 2, 0), fullHeight - height))
-  return `<a class="sp-thumb" href="#item-${esc(key(capture, item))}" style="height:${Math.round(height) + THUMB.pad * 2}px"><span class="sp-canvas" style="transform:translateY(-${offset}px)"><img src="${esc(context.imageSource(capture.image))}" alt="" width="${capture.width}" height="${capture.height}" loading="lazy"><span class="sp-mark" style="${boxStyle(item.box)}"><span class="sp-no">${item.n}</span></span></span></a>`
+  const { height, offset } = windowOn(capture, item.box, THUMB)
+  return `<a class="sp-thumb" href="#item-${esc(key(capture, item))}" style="height:${height}px"><span class="sp-canvas" style="transform:translateY(-${offset}px)">${thumbImage(context, capture)}<span class="sp-mark" style="${boxStyle(item.box)}"><span class="sp-no">${item.n}</span></span></span></a>`
+}
+
+/** A smaller, unmarked thumbnail of a capture the flow passes, with what it is under it. */
+function passThumb(context, capture, label) {
+  if (!capture) return ''
+  const { height, offset } = windowOn(capture, capture.items[0]?.box, PASS)
+  const state = `<span class="sp-state is-${esc(capture.state)}">${esc(context.labels.states[capture.state])}</span>`
+  return `<a class="sp-thumb" href="#capture-${esc(capture.id)}" style="height:${height}px" aria-label="${esc(capture.caption ?? capture.id)}"><span class="sp-canvas" style="transform:translateY(-${offset}px)">${thumbImage(context, capture)}</span></a><p>${state} ${esc(label)}</p>`
+}
+
+/** What the move after a step passes: the skeleton while it loads and the screen shown if it fails. */
+function passHtml(context, outcome) {
+  const { loading, error } = waypoints(context.index, outcome)
+  if (!loading) return ''
+  return `<li class="sp-pass">${passThumb(context, loading, context.labels.whileLoading)}${passThumb(context, error, context.labels.onFailure)}</li>`
 }
 
 function nextLabel(context, to, last) {
@@ -141,12 +168,16 @@ const located = (context, step) => {
   return { ...found, item: found.capture.items.find((candidate) => candidate.n === step.item) }
 }
 
-/** The result this step shows: the one that lands on the next step, or the usual one at the end. */
+/**
+ * The result this step shows: the one that lands on the next step, or the usual one at the end.
+ * A result that names the next capture wins over one that only stays on the same screen.
+ */
 function shownOutcome(context, current, nextStep) {
   const all = outcomes(current.item.interaction)
   if (!nextStep) return all[0]
   const next = located(context, nextStep)
-  return all.find((outcome) => leadsTo(context.index, outcome, current, next)) ?? all[0]
+  const named = all.find((outcome) => outcome.to !== undefined && resolveTarget(context.index, outcome.to)?.capture === next.capture)
+  return named ?? all.find((outcome) => leadsTo(context.index, outcome, current, next)) ?? all[0]
 }
 
 function stepHtml(context, flow, step, position) {
@@ -156,7 +187,7 @@ function stepHtml(context, flow, step, position) {
   const when = outcome.when ? `<p class="sp-when">${esc(outcome.when)}</p>` : ''
   const note = step.note ? `<p class="sp-note">${esc(step.note)}</p>` : ''
   const last = position === flow.steps.length - 1
-  return `<li class="sp-step" id="step-${esc(flow.id)}-${position + 1}">${thumbHtml(context, capture, item)}<div class="sp-step-body"><p class="sp-where"><b>${position + 1}</b> ${esc(screen.name)} · ${esc(context.labels.states[capture.state])}</p><h4>${esc(item.name)}</h4>${when}<p><b>${esc(item.interaction.trigger)}</b> → ${esc(outcome.response)}</p>${note}<p class="sp-next">${nextLabel(context, outcome.to, last)}</p></div></li>`
+  return `<li class="sp-step" id="step-${esc(flow.id)}-${position + 1}">${thumbHtml(context, capture, item)}<div class="sp-step-body"><p class="sp-where"><b>${position + 1}</b> ${esc(screen.name)} · ${esc(context.labels.states[capture.state])}</p><h4>${esc(item.name)}</h4>${when}<p><b>${esc(item.interaction.trigger)}</b> → ${esc(outcome.response)}</p>${note}<p class="sp-next">${nextLabel(context, outcome.to, last)}</p></div></li>${passHtml(context, outcome)}`
 }
 
 function flowHtml(context, flow) {
@@ -211,14 +242,17 @@ p{margin:0}a{color:var(--accent)}a:focus-visible,.sp-item:focus-visible{outline:
 .sp-nav a{padding:4px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-size:13px;text-decoration:none}.sp-nav a:hover{border-color:var(--accent);color:var(--accent)}
 .sp-eyebrow{font-size:12.5px;font-weight:700;color:var(--accent);letter-spacing:.02em}
 .sp-flows{display:flex;flex-direction:column;gap:22px}
-.sp-flow{display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.sp-flow{display:flex;flex-direction:column;gap:14px;min-width:0;padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
 .sp-flow header{display:flex;flex-direction:column;gap:2px}.sp-flow header p:last-child{color:var(--muted);font-size:14px}
 .sp-kind,.sp-state{display:inline-block;padding:0 7px;border-radius:4px;font-size:11.5px;font-weight:700;line-height:20px;text-decoration:none;background:var(--accent-soft);color:var(--accent)}
 .sp-kind.is-error,.sp-state.is-error{background:var(--mark-soft);color:var(--mark)}.sp-kind.is-alternative,.sp-state.is-empty,.sp-state.is-loading,.sp-state.is-partial{background:var(--warn-soft);color:var(--warn)}.sp-state.is-success{background:var(--ok-soft);color:var(--ok)}
 .sp-steps{display:flex;gap:34px;margin:0;padding:4px 2px 10px;list-style:none;overflow-x:auto;scroll-snap-type:x proximity}
 .sp-step{position:relative;flex:none;width:200px;display:flex;flex-direction:column;gap:8px;scroll-snap-align:start}
 .sp-step:not(:last-child)::after{content:"→";position:absolute;right:-26px;top:120px;color:var(--muted);font-size:18px}
-.sp-thumb{position:relative;display:block;padding:12px;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#fff}
+.sp-pass{position:relative;flex:none;width:132px;display:flex;flex-direction:column;gap:6px;padding-top:28px;font-size:12px;line-height:1.5;color:var(--muted)}
+.sp-pass:not(:last-child)::after{content:"→";position:absolute;right:-26px;top:120px;color:var(--muted);font-size:18px}
+.sp-pass .sp-thumb{padding:8px;border-style:dashed}.sp-pass p+.sp-thumb{margin-top:8px}
+.sp-thumb{position:relative;display:block;padding:12px;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#fff}
 .sp-canvas{position:relative;display:block}.sp-canvas img{display:block;width:100%;height:auto}
 .sp-step-body{display:flex;flex-direction:column;gap:3px;font-size:13px;line-height:1.5}.sp-where{color:var(--muted);font-size:12px}.sp-where b{color:var(--ink)}
 .sp-next,.sp-to{color:var(--muted);font-size:12px}.sp-note{color:var(--muted)}
@@ -232,10 +266,10 @@ p{margin:0}a{color:var(--accent)}a:focus-visible,.sp-item:focus-visible{outline:
 .sp-coverage{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12.5px;color:var(--muted)}.sp-waived b{color:var(--ink)}
 .sp-shot{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:24px;align-items:start;margin-bottom:20px;scroll-margin-top:64px}
 .sp-shot.is-narrow{grid-template-columns:minmax(240px,340px) minmax(0,1fr)}
-.sp-fig{margin:0;position:sticky;top:64px}.sp-frame{padding:12px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff}
+.sp-fig{margin:0;position:sticky;top:64px}.sp-frame{padding:12px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
 .is-narrow .sp-frame{max-height:calc(100vh - 130px);overflow-y:auto;overscroll-behavior:contain}
 .sp-fig figcaption{margin-top:8px;font-size:12.5px;color:var(--muted)}
-.sp-items{margin:0;padding:0;list-style:none;border:1px solid var(--line);border-radius:6px;background:var(--surface);overflow:hidden}
+.sp-items{margin:0;padding:0;list-style:none;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
 .sp-item{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;padding:10px 12px;border-top:1px solid var(--line);scroll-margin-top:72px}.sp-item:first-child{border-top:0}
 .sp-item:hover,.sp-item.is-on{background:var(--mark-soft)}
 .sp-item p{display:grid;grid-template-columns:64px minmax(0,1fr);gap:6px;margin-top:4px;font-size:13px;line-height:1.6}
@@ -343,7 +377,10 @@ function flowMarkdown(context, flow) {
     const outcome = shownOutcome(context, current, flow.steps[position + 1])
     const when = outcome.when ? `[${cell(outcome.when)}] ` : ''
     const note = step.note ? ` (${cell(step.note)})` : ''
-    return `${position + 1}. ${cell(current.screen.name)} / ${cell(current.item.name)}: ${when}${cell(current.item.interaction.trigger)} → ${cell(outcome.response)}${note}`
+    const { loading, error } = waypoints(context.index, outcome)
+    const passed = [loading && `${context.labels.whileLoading}: ${loading.id}.`, error && `${context.labels.onFailure}: ${error.id}.`].filter(Boolean)
+    const pass = passed.length > 0 ? `\n   - ${passed.join(' ')}` : ''
+    return `${position + 1}. ${cell(current.screen.name)} / ${cell(current.item.name)}: ${when}${cell(current.item.interaction.trigger)} → ${cell(outcome.response)}${note}${pass}`
   })
   return [`### ${flow.id}. ${cell(flow.name)} (${context.labels.kinds[flow.kind]})`, cell(flow.goal), ...steps].join('\n')
 }

@@ -51,6 +51,20 @@ export function leadsTo(index, outcome, from, next) {
   return target.capture ? next.capture === target.capture : next.screen === target.screen
 }
 
+/**
+ * What a move passes on the way: the loading capture of the screen it lands on, and the error capture
+ * that screen shows when the load fails. An outcome that stays, one that opens an overlay over a screen
+ * already drawn, and a screen without a loading capture pass nothing.
+ */
+export function waypoints(index, outcome) {
+  if (outcome.to === undefined) return {}
+  const target = resolveTarget(index, outcome.to)
+  if (!target || target.capture?.state === 'overlay') return {}
+  const other = (state) => target.screen.captures.find((capture) => capture.state === state && capture !== target.capture)
+  const loading = other('loading')
+  return loading ? { loading, error: other('error') } : {}
+}
+
 /** Optional prose must still be prose: an object or a number here would print as itself on the page. */
 function checkTexts(value, keys, path, report) {
   for (const key of keys) {
