@@ -46,17 +46,19 @@ has decided goes into the plan as an open decision, never as a policy.
 
 ## Commands
 
-Run from this skill's directory. Field names and error codes are in [`references/spec.md`](references/spec.md);
-[`examples/study-room/screen-plan.json`](examples/study-room/screen-plan.json) is a complete plan.
+Run from the plan's folder; `<skill-dir>` is this skill's directory. Field names and error codes are in
+[`references/spec.md`](references/spec.md); [`examples/study-room/screen-plan.json`](examples/study-room/screen-plan.json)
+is a complete plan.
 
 ```sh
-node scripts/cli.mjs validate plan.json                 # errors exit 1; warnings are listed
-node scripts/cli.mjs render plan.json plan.html         # images referenced by relative path
-node scripts/cli.mjs render plan.json plan.html --inline  # one file, images embedded
-node scripts/cli.mjs markdown plan.json plan.md
-node scripts/cli.mjs snippet '#app' '.search' '.card'   # expression that measures boxes in the page
+node <skill-dir>/scripts/cli.mjs validate plan.json                   # errors exit 1; warnings are listed
+node <skill-dir>/scripts/cli.mjs render plan.json plan.html           # images referenced by relative path
+node <skill-dir>/scripts/cli.mjs render plan.json plan.html --inline  # one file, images embedded
+node <skill-dir>/scripts/cli.mjs markdown plan.json plan.md
+node <skill-dir>/scripts/cli.mjs snippet '#app' '.search' '.card'     # expression that measures boxes in the page
 ```
 
+Capture images must sit inside the plan's folder: `render` refuses one that is missing or that resolves outside it.
 `render` and `markdown` refuse a plan that has errors. A page that renders is not a correct plan: the scripts cannot
 see whether a box sits on the right element or whether a sentence is true.
 

@@ -109,6 +109,8 @@ const checks = {
     const html = renderHtml(spec)
     assert.equal(html.includes('<p class="sp-when">The row is gone</p><p><b>Tap</b> → Shows the failure notice.</p>'), true)
     assert.equal(html.includes('<span class="sp-tag is-a">Otherwise</span>'), true)
+    spec.flows[0].steps[0].note = 'Seen once in testing.'
+    assert.equal(renderMarkdown(spec).includes('1. List / Item 2: [The row is gone] Tap → Shows the failure notice. (Seen once in testing.)'), true)
     assert.deepEqual(errorsAfter((broken) => { firstItems(broken)[1].interaction.alternatives = [{ when: 'Offline', to: 'S9' }] }), ['incomplete_interaction', 'unknown_target'])
   },
   'missing states, unvisited screens and a missing error flow are warnings': () => {
@@ -129,6 +131,21 @@ const checks = {
       'invalid_items',
     ])
   },
+  'what the renderers would trip on is an error, and an accepted plan renders': () => {
+    assert.deepEqual(errorsAfter((spec) => { spec.screens[0].captures.push(null) }), ['invalid_capture'])
+    assert.deepEqual(errorsAfter((spec) => { spec.lang = 'constructor' }), ['invalid_lang'])
+    assert.deepEqual(errorsAfter((spec) => { spec.flows[0].id = 'F"1' }), ['invalid_id'])
+    assert.deepEqual(errorsAfter((spec) => { spec.screens[1].notApplicable = 'none' }), ['invalid_waiver'])
+    assert.deepEqual(errorsAfter((spec) => { spec.screens[0].captures[0].caption = { text: 'x' } }), ['invalid_text'])
+    assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[1].interaction.alternatives = { when: 'a', response: 'b' } }), ['incomplete_interaction'])
+    assert.deepEqual(errorsAfter((spec) => { firstItems(spec)[1].refs = 'P-01' }), ['unknown_policy'])
+    assert.deepEqual(errorsAfter((spec) => { spec.screens[0].captures[0].width = '390' }), ['invalid_size'])
+    // Every optional field left out: the smallest accepted plan must still render both ways.
+    const bare = { title: 'Bare', screens: [{ id: 'S1', name: 'Only', captures: [{ id: 'S1-a', state: 'default', image: 'a.png', width: 10, height: 10, items: [] }] }] }
+    assert.deepEqual(validateSpec(bare).errors, [])
+    assert.equal(renderHtml(bare).includes('id="capture-S1-a"'), true)
+    assert.equal(renderMarkdown(bare).startsWith('# Bare'), true)
+  },
   'the page pairs every box with its item and escapes spec text': () => {
     const spec = validSpec()
     spec.title = 'Plan <script>alert(1)</script> & more'
@@ -145,6 +162,12 @@ const checks = {
     assert.equal(html.includes('href="#item-S1-default-2"'), true)
     assert.equal(html.includes('href="#policy-P-01"'), true)
     assert.equal(html.includes('left:10%;top:20%;width:20%;height:5%'), true)
+    // Attribute context: a caption becomes the image's alt text.
+    spec.screens[0].captures[0].caption = '"><img src=x onerror=1>'
+    const hostile = renderHtml(spec, { imageSource: () => 'a"b.png' })
+    assert.equal(hostile.includes('<img src=x'), false)
+    assert.equal(hostile.includes('alt="&quot;&gt;&lt;img src=x onerror=1&gt;"'), true)
+    assert.equal(hostile.includes('src="a&quot;b.png"'), true)
   },
   'images are referenced by path unless an inliner is given': () => {
     assert.equal(renderHtml(validSpec()).includes('src="shots/S1-default.svg"'), true)
@@ -164,6 +187,11 @@ const checks = {
     const spec = validSpec()
     firstItems(spec)[0].function = 'A | B\nC'
     assert.equal(renderMarkdown(spec).includes('| 1 | Item 1 | A \\| B C |'), true)
+    assert.equal(markdown.includes('## Policies\n\n- **P-01** Access: Signed-in members only. (Policy v1)'), true)
+    assert.equal(markdown.includes('## Decisions\n\n- [Confirmed] **Row order** Newest first. (Meeting 3)'), true)
+    assert.equal(markdown.includes('- Empty not applicable: Always has content.'), true)
+    spec.title = 'A <b>plan</b>'
+    assert.equal(renderMarkdown(spec).startsWith('# A &lt;b>plan&lt;/b>'), true)
   },
   'measured rectangles become percentages of the frame': () => {
     const rects = { '#a': { left: 139, top: 211, width: 78, height: 42.2 }, '#frame': { left: 100, top: 0, width: 390, height: 844 } }
@@ -172,6 +200,12 @@ const checks = {
       boxes: { '#a': { x: 10, y: 25, w: 20, h: 5 } },
       missing: ['#missing'],
     })
+    assert.deepEqual(measureBoxes(['#a'], '#nope', page), { boxes: {}, missing: ['#nope'] })
+    // An element that reaches the frame's far edge: rounding x and w apart would sum to 100.01.
+    rects['#edge'] = { left: 101, top: 0, width: 799, height: 10 }
+    rects['#wide'] = { left: 100, top: 0, width: 800, height: 100 }
+    rects['#hidden'] = { left: 0, top: 0, width: 0, height: 0 }
+    assert.deepEqual(measureBoxes(['#edge', '#hidden'], '#wide', page), { boxes: { '#edge': { x: 0.13, y: 0, w: 99.87, h: 10 } }, missing: ['#hidden'] })
     assert.equal(snippet(['#a'], '#frame'), `(${measureBoxes.toString()})(["#a"], "#frame", document)`)
   },
   'the bundled example is valid and renders': async () => {
@@ -203,11 +237,28 @@ const checks = {
       await writeFile(join(directory, 'secret.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><!-- outside --></svg>')
       await symlink(join(directory, 'secret.svg'), join(directory, 'plan/link.svg'))
       const output = join(directory, 'plan/out.html')
-      for (const image of ['../secret.svg', join(directory, 'secret.svg'), 'link.svg']) {
+      const planPath = join(directory, 'plan/plan.json')
+      const withImage = async (image) => {
         const spec = validSpec()
         for (const shot of spec.screens.flatMap((screen) => screen.captures)) shot.image = image
-        await writeFile(join(directory, 'plan/plan.json'), JSON.stringify(spec))
-        assert.throws(() => execFileSync(process.execPath, [cli, 'render', join(directory, 'plan/plan.json'), output, '--inline'], { stdio: 'pipe' }), /outside the plan's folder/, image)
+        await writeFile(planPath, JSON.stringify(spec))
+      }
+      // A name that merely starts with two dots is inside the folder; a name with # or a space is a path, not a URL.
+      for (const [image, src] of [['..shot.svg', '..shot.svg'], ['my shot#1.svg', 'my%20shot%231.svg']]) {
+        await writeFile(join(directory, 'plan', image), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+        await withImage(image)
+        execFileSync(process.execPath, [cli, 'render', planPath, output, '--inline'])
+        execFileSync(process.execPath, [cli, 'render', planPath, output])
+        assert.equal((await readFile(output, 'utf8')).includes(`src="${src}"`), true, image)
+        await rm(output)
+      }
+      await withImage('absent.svg')
+      assert.throws(() => execFileSync(process.execPath, [cli, 'render', planPath, output], { stdio: 'pipe' }), /no such image/)
+      await writeFile(planPath, '{ not json')
+      assert.throws(() => execFileSync(process.execPath, [cli, 'validate', planPath], { stdio: 'pipe' }), /plan\.json is not valid JSON/)
+      for (const image of ['../secret.svg', join(directory, 'secret.svg'), 'link.svg']) {
+        await withImage(image)
+        assert.throws(() => execFileSync(process.execPath, [cli, 'render', planPath, output, '--inline'], { stdio: 'pipe' }), /outside the plan's folder/, image)
         await assert.rejects(access(output), image)
       }
     } finally {

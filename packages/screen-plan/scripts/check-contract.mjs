@@ -3,7 +3,7 @@ import { access, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { DECISION_STATUSES, FLOW_KINDS, STATES } from '../skills/screen-plan/scripts/spec.mjs'
+import { DECISION_STATUSES, FLOW_KINDS, LANGUAGES, STATES } from '../skills/screen-plan/scripts/spec.mjs'
 
 const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)))
 const repositoryDirectory = dirname(dirname(packageDirectory))
@@ -26,10 +26,10 @@ await Promise.all(links.map((path) => access(join(skillDirectory, path))))
 
 // The field reference must name every value the validator accepts, and every code it can report.
 const reference = await read('references/spec.md')
-for (const value of [...STATES, ...FLOW_KINDS, ...DECISION_STATUSES]) assert.ok(reference.includes(`\`${value}\``), `spec.md does not name ${value}`)
+for (const value of [...LANGUAGES, ...STATES, ...FLOW_KINDS, ...DECISION_STATUSES]) assert.ok(reference.includes(`\`${value}\``), `spec.md does not name ${value}`)
 const validator = await read('scripts/spec.mjs')
 const reported = [...new Set([...validator.matchAll(/(?:report|warn)\('([a-z_]+)'/g)].map(([, code]) => code))]
-assert.equal(reported.length, 34)
+assert.equal(reported.length, 39)
 for (const code of reported) assert.ok(reference.includes(`\`${code}\``), `spec.md does not list ${code}`)
 
 const json = async (directory, file) => JSON.parse(await readFile(join(directory, file), 'utf8'))

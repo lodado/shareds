@@ -13,11 +13,12 @@ Use this whenever a build, a mockup or a prototype can be opened. The numbers co
 3. Print the measuring expression and evaluate it in the page with whatever browser tool is available:
 
    ```sh
-   node scripts/cli.mjs snippet '#app' '[data-testid="search"]' '.room-card:first-child'
+   node <skill-dir>/scripts/cli.mjs snippet '#app' '[data-testid="search"]' '.room-card:first-child'
    ```
 
    It returns `{ boxes: { "<selector>": { x, y, w, h } }, missing: [...] }`. A selector under `missing` matched
-   nothing; fix it instead of guessing that box.
+   nothing, or an element with no size (not rendered, or hidden); fix it instead of guessing that box. When the frame
+   selector itself is under `missing`, nothing was measured.
 
 4. Take the screenshot of the same frame without scrolling or resizing in between. A box measured before a scroll is
    wrong after it.

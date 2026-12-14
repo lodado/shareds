@@ -48,7 +48,7 @@ const LABELS = {
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ENTITIES[character])
 const list = (value) => (Array.isArray(value) ? value : [])
-const labelsFor = (spec) => LABELS[spec.lang] ?? LABELS.en
+const labelsFor = (spec) => (Object.hasOwn(LABELS, spec.lang ?? 'en') ? LABELS[spec.lang ?? 'en'] : LABELS.en)
 const key = (capture, item) => `${capture.id}-${item.n}`
 const boxStyle = ({ x, y, w, h }) => `left:${x}%;top:${y}%;width:${w}%;height:${h}%`
 
@@ -197,10 +197,10 @@ function decisionsHtml(context, spec) {
 
 const STYLE = `
 /* Layout: one column of sections; each capture sits beside its numbered list, and flows run sideways as storyboards. */
-:root{--bg:#f6f7f9;--surface:#fff;--ink:#1b2430;--muted:#5f6b7a;--line:#d5dae2;--accent:#1f5fbf;--accent-soft:#e9f0fb;--mark:#d93a2b;--mark-soft:rgba(217,58,43,.13);--warn:#9a5b00;--warn-soft:#fdf1dc;--ok:#1d7a4c;--ok-soft:#e3f4ea;
+:root{--bg:#f6f7f9;--surface:#fff;--ink:#1b2430;--muted:#5f6b7a;--line:#d5dae2;--accent:#1f5fbf;--accent-soft:#e9f0fb;--mark:#d93a2b;--on-mark:#fff;--mark-soft:rgba(217,58,43,.13);--warn:#9a5b00;--warn-soft:#fdf1dc;--ok:#1d7a4c;--ok-soft:#e3f4ea;
 --font:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Segoe UI",sans-serif}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#12161c;--surface:#1a2029;--ink:#e6eaf0;--muted:#9aa5b4;--line:#323b48;--accent:#7fb0f5;--accent-soft:#1d2a3f;--mark:#ff6b5c;--mark-soft:rgba(255,107,92,.2);--warn:#f0b962;--warn-soft:#3a2d14;--ok:#6fd09b;--ok-soft:#16301f}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#12161c;--surface:#1a2029;--ink:#e6eaf0;--muted:#9aa5b4;--line:#323b48;--accent:#7fb0f5;--accent-soft:#1d2a3f;--mark:#ff6b5c;--mark-soft:rgba(255,107,92,.2);--warn:#f0b962;--warn-soft:#3a2d14;--ok:#6fd09b;--ok-soft:#16301f}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#12161c;--surface:#1a2029;--ink:#e6eaf0;--muted:#9aa5b4;--line:#323b48;--accent:#7fb0f5;--accent-soft:#1d2a3f;--mark:#ff6b5c;--on-mark:#12161c;--mark-soft:rgba(255,107,92,.2);--warn:#f0b962;--warn-soft:#3a2d14;--ok:#6fd09b;--ok-soft:#16301f}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#12161c;--surface:#1a2029;--ink:#e6eaf0;--muted:#9aa5b4;--line:#323b48;--accent:#7fb0f5;--accent-soft:#1d2a3f;--mark:#ff6b5c;--on-mark:#12161c;--mark-soft:rgba(255,107,92,.2);--warn:#f0b962;--warn-soft:#3a2d14;--ok:#6fd09b;--ok-soft:#16301f}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 var(--font)}
 main{max-width:1480px;margin:0 auto;padding:28px 24px 80px;display:flex;flex-direction:column;gap:40px}
@@ -223,7 +223,7 @@ p{margin:0}a{color:var(--accent)}a:focus-visible,.sp-item:focus-visible{outline:
 .sp-step-body{display:flex;flex-direction:column;gap:3px;font-size:13px;line-height:1.5}.sp-where{color:var(--muted);font-size:12px}.sp-where b{color:var(--ink)}
 .sp-next,.sp-to{color:var(--muted);font-size:12px}.sp-note{color:var(--muted)}
 .sp-step:target .sp-thumb,.sp-item:target{box-shadow:0 0 0 3px var(--mark-soft);border-color:var(--mark)}
-.sp-no{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--mark);color:#fff;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.sp-no{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--mark);color:var(--on-mark);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .sp-box,.sp-mark{position:absolute;border:2px solid var(--mark);border-radius:3px;transition:background .12s,box-shadow .12s}
 .sp-box .sp-no,.sp-mark .sp-no{position:absolute;left:-11px;top:-11px;width:20px;height:20px;font-size:11px}
 .sp-box:hover,.sp-box.is-on,.sp-mark{background:var(--mark-soft);box-shadow:0 0 0 3px var(--mark-soft)}
@@ -253,7 +253,7 @@ tr:target td{background:var(--mark-soft)}#decisions h3{margin:14px 0 8px}
 // Links an item and its box in both directions, for the pointer and for keyboard focus alike.
 const SCRIPT = `
 (() => {
-  const pair = (id) => document.querySelectorAll('[data-box="' + id + '"],[data-item="' + id + '"]')
+  const pair = (id) => document.querySelectorAll('[data-box="' + CSS.escape(id) + '"],[data-item="' + CSS.escape(id) + '"]')
   const clear = () => document.querySelectorAll('.is-on').forEach((element) => element.classList.remove('is-on'))
   const show = (event) => {
     const source = event.target.closest('[data-box],[data-item]')
@@ -261,7 +261,7 @@ const SCRIPT = `
     if (!source) return
     pair(source.dataset.box || source.dataset.item).forEach((element) => element.classList.add('is-on'))
     if (!source.dataset.item) return
-    const box = document.querySelector('[data-box="' + source.dataset.item + '"]')
+    const box = document.querySelector('[data-box="' + CSS.escape(source.dataset.item) + '"]')
     const frame = box && box.closest('.sp-frame')
     if (!frame || frame.scrollHeight <= frame.clientHeight) return
     const hidden = box.offsetTop < frame.scrollTop || box.offsetTop + box.offsetHeight > frame.scrollTop + frame.clientHeight
@@ -312,8 +312,10 @@ ${decisionsHtml(context, spec)}
 `
 }
 
+// Markdown passes raw HTML through, so a plan's text is kept from opening a tag.
+const md = (value) => String(value ?? '').replace(/</g, '&lt;')
 const cell = (value) =>
-  String(value ?? '')
+  md(value)
     .replace(/\|/g, '\\|')
     .split('\n')
     .map((line) => line.trim())
@@ -331,27 +333,41 @@ function captureMarkdown(labels, capture) {
   const header = [columns.number, columns.area, labels.function, labels.interaction, labels.policy]
   const rows = capture.items.map((item) => [item.n, item.name, item.function, interactionText(item.interaction), [item.policy, ...list(item.refs)].filter(Boolean).join(' ')])
   const lines = [header, header.map(() => '---'), ...rows].map((row) => `| ${row.map(cell).join(' | ')} |`)
-  return [`### ${capture.id} (${labels.states[capture.state]})`, capture.caption ?? '', ...lines].join('\n')
+  return [`### ${capture.id} (${labels.states[capture.state]})`, cell(capture.caption), ...lines].join('\n')
+}
+
+/** Steps show the same outcome the page shows: the one that lands on the next step. */
+function flowMarkdown(context, flow) {
+  const steps = flow.steps.map((step, position) => {
+    const current = located(context, step)
+    const outcome = shownOutcome(context, current, flow.steps[position + 1])
+    const when = outcome.when ? `[${cell(outcome.when)}] ` : ''
+    const note = step.note ? ` (${cell(step.note)})` : ''
+    return `${position + 1}. ${cell(current.screen.name)} / ${cell(current.item.name)}: ${when}${cell(current.item.interaction.trigger)} → ${cell(outcome.response)}${note}`
+  })
+  return [`### ${flow.id}. ${cell(flow.name)} (${context.labels.kinds[flow.kind]})`, cell(flow.goal), ...steps].join('\n')
+}
+
+function screenMarkdown(labels, screen) {
+  const waived = Object.entries(screen.notApplicable ?? {}).map(([state, reason]) => `- ${labels.states[state] ?? cell(state)} ${labels.notApplicable}: ${cell(reason)}`)
+  return [[`## ${screen.id}. ${cell(screen.name)}`, cell(screen.overview), ...waived].join('\n'), ...screen.captures.map((capture) => captureMarkdown(labels, capture))]
 }
 
 /** The same plan as plain Markdown, for a repository or a tracker that will not open the page. */
 export function renderMarkdown(spec) {
   const labels = labelsFor(spec)
-  const index = indexSpec(spec)
-  const blocks = [`# ${spec.title}`, spec.summary ?? '']
-  if (list(spec.flows).length > 0) blocks.push(`## ${labels.flows}`)
-  for (const flow of list(spec.flows)) {
-    const steps = flow.steps.map((step, position) => {
-      const { capture, screen } = index.captures.get(step.capture)
-      const item = capture.items.find((candidate) => candidate.n === step.item)
-      return `${position + 1}. ${screen.name} / ${item.name}: ${item.interaction.trigger} → ${item.interaction.response}`
-    })
-    blocks.push([`### ${flow.id}. ${flow.name} (${labels.kinds[flow.kind]})`, flow.goal ?? '', ...steps].join('\n'))
-  }
-  for (const screen of spec.screens) {
-    blocks.push([`## ${screen.id}. ${screen.name}`, screen.overview ?? ''].join('\n'), ...screen.captures.map((capture) => captureMarkdown(labels, capture)))
-  }
-  for (const policy of list(spec.policies)) blocks.push(`- **${policy.id}** ${cell(policy.rule)} (${cell(policy.source)})`)
-  for (const decision of list(spec.decisions)) blocks.push(`- [${labels.statuses[decision.status]}] **${cell(decision.topic)}** ${cell(decision.detail)}`)
+  const context = { labels, index: indexSpec(spec) }
+  const source = (value) => (value ? ` (${cell(value)})` : '')
+  const policies = list(spec.policies).map((policy) => `- **${policy.id}** ${[cell(policy.topic), cell(policy.rule)].filter(Boolean).join(': ')}${source(policy.source)}`)
+  const decisions = list(spec.decisions).map((decision) => `- [${labels.statuses[decision.status]}] **${cell(decision.topic)}** ${cell(decision.detail)}${source(decision.source)}`)
+  const blocks = [
+    `# ${cell(spec.title)}`,
+    cell(spec.summary),
+    list(spec.flows).length > 0 ? `## ${labels.flows}` : '',
+    ...list(spec.flows).map((flow) => flowMarkdown(context, flow)),
+    ...spec.screens.flatMap((screen) => screenMarkdown(labels, screen)),
+    ...(policies.length > 0 ? [`## ${labels.policies}`, policies.join('\n')] : []),
+    ...(decisions.length > 0 ? [`## ${labels.decisions}`, decisions.join('\n')] : []),
+  ]
   return `${blocks.filter(Boolean).join('\n\n')}\n`
 }

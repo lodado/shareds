@@ -1,5 +1,5 @@
 import { readFile, realpath, writeFile } from 'node:fs/promises'
-import { dirname, extname, isAbsolute, relative, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { snippet } from './measure.mjs'
@@ -17,7 +17,13 @@ const MIME = { '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg
 const lines = (findings) => findings.map(({ code, path, message }) => `  ${code} ${path}: ${message}`)
 
 async function load(path) {
-  const spec = JSON.parse(await readFile(path, 'utf8'))
+  const text = await readFile(path, 'utf8')
+  let spec
+  try {
+    spec = JSON.parse(text)
+  } catch (error) {
+    throw new Error(`${basename(path)} is not valid JSON: ${error.message}`, { cause: error })
+  }
   const { errors, warnings } = validateSpec(spec)
   const report = [...(errors.length > 0 ? [`${errors.length} error(s)`, ...lines(errors)] : []), ...(warnings.length > 0 ? [`${warnings.length} warning(s)`, ...lines(warnings)] : [])].join('\n')
   if (errors.length > 0) throw new Error(report)
@@ -26,8 +32,8 @@ async function load(path) {
 
 /**
  * The real path of a capture image, refused unless it sits inside the plan's folder. A plan file can
- * come from someone else, and an inlined page is made to be shared: it must not carry a file the
- * plan's author pointed at elsewhere on the disk, directly or through a link.
+ * come from someone else, and a page is made to be shared: it must not carry, or point at, a file
+ * the plan's author named elsewhere on the disk, directly or through a link.
  */
 async function imageInside(directory, image) {
   const root = await realpath(directory)
@@ -35,26 +41,31 @@ async function imageInside(directory, image) {
     throw new Error(`Cannot read ${image}: no such image beside the plan.`)
   })
   const fromRoot = relative(root, path)
-  if (fromRoot === '' || fromRoot.startsWith('..') || isAbsolute(fromRoot)) throw new Error(`Cannot inline ${image}: it is outside the plan's folder.`)
+  const outside = fromRoot === '' || fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)
+  if (outside) throw new Error(`Cannot use ${image}: it is outside the plan's folder.`)
   return path
 }
 
-async function dataUris(spec, directory) {
-  const uris = new Map()
-  for (const { image } of spec.screens.flatMap((screen) => screen.captures)) {
-    const mime = MIME[extname(image).toLowerCase()]
-    if (!mime) throw new Error(`Cannot inline ${image}: use svg, png, jpg, webp or gif.`)
-    if (!uris.has(image)) uris.set(image, `data:${mime};base64,${(await readFile(await imageInside(directory, image))).toString('base64')}`)
-  }
-  return uris
+const images = (spec) => [...new Set(spec.screens.flatMap((screen) => screen.captures).map(({ image }) => image))]
+
+async function dataUri(directory, image) {
+  const mime = MIME[extname(image).toLowerCase()]
+  if (!mime) throw new Error(`Cannot inline ${image}: use svg, png, jpg, webp or gif.`)
+  return `data:${mime};base64,${(await readFile(await imageInside(directory, image))).toString('base64')}`
+}
+
+/** A relative URL from the page to the image: each path segment encoded, so a space or # stays part of the name. */
+async function relativeUrl(directory, image, outPath) {
+  const path = relative(await realpath(dirname(resolve(outPath))), await imageInside(directory, image))
+  return path.split(sep).map(encodeURIComponent).join('/')
 }
 
 async function render(planPath, outPath, inline) {
   const { spec, report } = await load(planPath)
   const directory = dirname(resolve(planPath))
-  const uris = inline ? await dataUris(spec, directory) : null
-  const imageSource = (image) => (uris ? uris.get(image) : relative(dirname(resolve(outPath)), resolve(directory, image)))
-  await writeFile(outPath, renderHtml(spec, { imageSource }))
+  const sources = new Map()
+  for (const image of images(spec)) sources.set(image, inline ? await dataUri(directory, image) : await relativeUrl(directory, image, outPath))
+  await writeFile(outPath, renderHtml(spec, { imageSource: (image) => sources.get(image) }))
   return [report, `Wrote ${outPath}`].filter(Boolean).join('\n')
 }
 
