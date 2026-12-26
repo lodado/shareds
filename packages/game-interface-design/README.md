@@ -43,6 +43,7 @@ TARGET_DIR: ./my-game
 
 `game-production`은 화면이 바뀌면 시안을 달라는 말이 없어도 플랜과 함께 플로우를 낸다. 계획 파일은 `screen-plan` 플러그인의 형식을 그대로 쓰고, `node skills/game-production/scripts/flow-board.mjs <plan.json> <out.html>`이
 플레이어가 만나는 순서대로 실제 화면을 펼친다. 화면에 안 나온 규칙, 규칙에 없는 숫자, 거절이나 손실이 하나도 없는 시안은 그리지 않는다. 그림이 문장과 맞는지는 사람이 본다.
+칸은 번호 줄 하나에 매달리고, 칸마다 누르는 것 하나에 빨간 테두리를 친 뒤 이름, 한 줄, "누르면 → 되는 일"만 적는다. 모양의 기준은 `skills/game-production/examples/lighthouse/board.jpg`다.
 제품마다 다른 캔버스 주소, 캡처 명령, 결정은 그 게임 저장소의 프로필 파일에 둔다.
 
 `pixel-sprite-animation`의 하네스는 스킬 폴더(`skills/pixel-sprite-animation/`)에서 `node scripts/pixel-sprite.mjs build <spec.json>`으로 돈다.

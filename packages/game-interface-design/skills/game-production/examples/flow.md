@@ -26,5 +26,8 @@ A line with nothing to press, or with no "then", is not finished. In the plan fi
 }
 ```
 
-The board rings the `box` on the picture, writes the response under it, and draws an arrow to the next cell. The same flow
-with its pictures and rules is in [lighthouse/plan.json](lighthouse/plan.json).
+The board numbers the cells on one line, rings the `box` in red with the cell's number, and writes the press and its result
+under the picture. The same flow with its pictures and rules is in [lighthouse/plan.json](lighthouse/plan.json), and this is
+how it looks drawn:
+
+![Two rows of game screens on a numbered line, the pressed button ringed in each](lighthouse/board.jpg)

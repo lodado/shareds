@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1 — 2026-12-27
+
+- `game-production`: the flow board has a new look, and the skill says how to make one in numbers and not in adjectives. The cells of a row hang on one numbered line, one red ring marks the press that leads on with the same number at its corner, and three steps of text stand under the picture: the name, one line, the press as a chip with an arrow to its result. Other ways out are grey. Today stands close beside the cell it is compared with and no longer counts as a step. A row of ideas has no numbers. Gone are the yellow text, the arrows beside the labels, the press repeated above the next picture and a ring around everything that can be pressed.
+- `flow-board.mjs` stops on text that does not fit (`too_long`, from the title and the screen's name to the result of a press) and on a ring over more than a third of the picture (`ring_too_large`); `"ring": false` on an item is for time that passes and for games where the whole screen is the control. It says when a row mixes wide and narrow cells. The plain page is drawn at three quarters so four phones fit across a laptop, fits a 320 px window, and shows the controls of a video only when someone comes to it.
+- `references/flow-draft.md` holds the finished example as a picture, a table of what each text says and how much room it has, every value for a board made by hand on a canvas, and two looks at the finished board, from far and up close.
+
 ## 0.13.0 — 2026-12-27
 
 - New skill `game-production`: one request on a game that already runs, from numbered rules to the merged change. When a screen changes, the plan comes with a flow draft of real game screens even when the request never says draft, and both get one approval. Lanes for planning and balance, the look, sound effects, music and a shared canvas; links, paths and decisions stay in a profile file in the game's own repository. Drawing goes to the skills of this package, the plan file and its writing rules to `screen-plan`.

@@ -1,7 +1,7 @@
 {
   "title": "Storm signal",
   "lang": "en",
-  "summary": "A fictional lighthouse game, drawn for this example. The lamp, the oil and the end of a night work as before.",
+  "summary": "A made-up game. The lamp, the oil and the end of a night work as before.",
   "screens": [
     {
       "id": "S1",
@@ -58,15 +58,8 @@
               },
               "interaction": {
                 "trigger": "Tap Storm signal",
-                "response": "Opens the sheet over the map.",
-                "to": "S2-default",
-                "alternatives": [
-                  {
-                    "when": "With fewer than 20 oil",
-                    "response": "The sheet opens with Send disabled and the oil row in red.",
-                    "to": "S2-short"
-                  }
-                ]
+                "response": "The sheet opens with Send disabled and the oil row in red.",
+                "to": "S2-short"
               },
               "refs": ["R-01"]
             }
@@ -264,11 +257,6 @@
           "capture": "S2-short",
           "item": 1,
           "note": "The row shows what is there beside the 20 it needs. Send does nothing."
-        },
-        {
-          "capture": "S1-low",
-          "item": 1,
-          "note": "Closing spends nothing and leaves the lamp lit."
         }
       ]
     }
