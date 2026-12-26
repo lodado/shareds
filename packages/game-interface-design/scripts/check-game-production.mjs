@@ -79,16 +79,30 @@ check('the shipped example passes and reads as rows in the order a player meets 
     rows.map((row) => row.cells.length),
     plan.flows.map((flow) => flow.steps.length),
   )
-  // the first cell says where the player starts; each later cell says what brought them there
-  assert.equal(rows[0].cells[0].when, plan.screens[0].name)
-  assert.equal(rows[0].cells[1].when, captureOf(plan, plan.flows[0].steps[0]).items[0].interaction.trigger)
+  // a cell is numbered on the rail and names its screen when the player has just come to it
+  assert.deepEqual(
+    rows[0].cells.map(({ number, label }) => [number, label]),
+    [
+      [1, 'Night map'],
+      [2, 'Storm signal'],
+      [3, 'Night map'],
+      [4, 'Morning report'],
+    ],
+  )
+  const [first] = plan.flows[0].steps
+  plan.flows[0].steps.splice(1, 0, { ...first, capture: 'S1-out' })
+  assert.equal(boardRows(plan)[0].cells[1].label, '')
 })
 
-check('a cell reached through an alternative shows the condition of that alternative', () => {
-  const refused = boardRows(example())
-    .flatMap((row) => row.cells)
-    .find((cell) => cell.bad)
-  assert.equal(refused.when, 'With fewer than 20 oil')
+check('the outcome that leads to the next cell comes first, the others follow quietly', () => {
+  const refused = boardRows(example()).find((row) => row.cells.some((cell) => cell.bad))
+  assert.deepEqual(
+    refused.cells[0].says.map(({ act, lead }) => [act, lead]),
+    [
+      ['With fewer than 20 oil', true],
+      ['Tap Storm signal', false],
+    ],
+  )
 })
 
 check('a rule no cell shows is an error that names the rule', () => {
@@ -254,17 +268,18 @@ check('a capture with a before image shows the current look first', () => {
   plan.screens[0].captures[0].before = plan.screens[0].captures[0].image
   const [row] = boardRows(plan)
   assert.equal(row.cells.length, plan.flows[0].steps.length + 1)
-  assert.equal(row.cells[0].when, 'Now')
-  assert.equal(boardRows({ ...plan, lang: 'ko' })[0].cells[0].when, '지금')
+  assert.deepEqual([row.cells[0].label, row.cells[0].number, row.cells[1].number], ['Now', undefined, 1])
+  assert.equal(boardRows({ ...plan, lang: 'ko' })[0].cells[0].label, '지금')
   Object.assign(plan.screens[0].captures[0], { beforeCaption: 'No button', beforeNote: 'The boat never leaves.' })
   const [old] = boardRows(plan)[0].cells
   assert.deepEqual([old.name, old.line], ['No button', 'The boat never leaves.'])
 })
 
-check('a capture with a video plays it with controls, so its sound can be heard', () => {
+check('a video has controls, so its sound can be heard, and hides them until someone comes to it', () => {
   const plan = example()
   plan.screens[0].captures[0].video = 'shots/start.mp4'
   assert.match(renderBoard(plan).html, /<video[^>]*src="shots\/start\.mp4"[^>]*controls/)
+  assert.match(renderBoard(plan).html, /pointerenter[^<]*controls = true/)
   assert.deepEqual(codes(checkFlow(plan, HOME)), ['missing_video'])
   plan.screens[0].captures[0].video = 7
   assert.deepEqual(codes(checkFlow(plan, HOME)), ['missing_video'])
@@ -382,41 +397,59 @@ check('pictures kept by the host are linked by the address it gave them, and a m
   assert.throws(() => renderBoard(plan, { sheet: 'media/rescue.jpg', urls }), /rescue-shots-start\.mp4/)
 })
 
-check('a cell rings what the player presses and says what happens, and an arrow leads to the next', () => {
+check('a cell rings the one thing pressed with its number on the rail and says what happens', () => {
   const plan = example()
   const { html } = renderBoard(plan)
   // 5.1% and 81.5% of a 390x844 screen, 4 px outside the button
   assert.match(html, /<div data-press="S1-default\.1" style="[^"]*left: 16px; top: 684px; width: 356px; height: 58px/)
-  assert.match(html, /Tap Storm signal<\/b> <span>Opens the sheet over the map\.<\/span>/)
-  assert.match(html, /With fewer than 20 oil<\/b> <span>The sheet opens with Send disabled/)
-  const steps = plan.flows.reduce((sum, flow) => sum + flow.steps.length - 1, 0)
-  assert.equal(html.match(/data-arrow/g).length, steps)
+  assert.match(html, /Tap Storm signal<\/span> → Opens the sheet over the map\./)
+  const steps = plan.flows.reduce((sum, flow) => sum + flow.steps.length, 0)
+  assert.equal(html.match(/data-press/g).length, steps)
+  assert.equal(html.match(/data-step/g).length, steps)
+  // the rail runs from each cell to the next and stops at the last
+  assert.equal(html.match(/<span data-rail/g).length, steps - plan.flows.length)
 })
 
-check('the arrow points at today when a cell shows it first, and today is not pressed', () => {
+check('today stands close beside its cell: no number, no ring, and the rail runs through', () => {
   const plan = example()
-  const second = plan.screens[1].captures[0]
-  second.before = plan.screens[0].captures[0].image
+  plan.screens[1].captures[0].before = plan.screens[0].captures[0].image
   const [row] = boardRows(plan)
-  const at = row.cells.findIndex((cell) => cell.when === 'Now')
-  assert.deepEqual([row.cells[at].arrow, row.cells[at].presses, row.cells[at + 1].arrow], [true, [], false])
+  assert.deepEqual(
+    row.cells.map(({ number, today }) => [number, Boolean(today)]),
+    [
+      [1, false],
+      [undefined, true],
+      [2, false],
+      [3, false],
+      [4, false],
+    ],
+  )
+  assert.equal(row.cells[1].ring, undefined)
+  const { html } = renderBoard(plan)
+  assert.equal(html.match(/data-pair/g).length, 1)
+  assert.match(html, /data-pair style="[^"]*gap: 12px/)
 })
 
-check('a row of ideas to choose from has no arrows and does not list the ideas as presses', () => {
+check('a row of ideas to choose from names each idea, and has no numbers and no rail', () => {
   const plan = example()
   const [flow] = plan.flows
-  plan.screens[0].captures[0].items[0].interaction.alternatives = [{ when: 'Flare', response: 'A flare.' }]
+  plan.flows = [flow]
+  const { interaction } = plan.screens[0].captures[0].items[0]
+  interaction.alternatives = [{ when: 'Flare', response: 'A flare.', to: 'S2-default' }]
+  delete interaction.to
   assert.equal(boardRows(plan)[0].cells[0].says.length, 2)
   flow.compare = true
   const [row] = boardRows(plan)
-  assert.ok(row.cells.every((cell) => !cell.arrow))
+  assert.ok(row.cells.every((cell) => cell.number === undefined))
+  assert.deepEqual([row.cells[0].label, row.cells[1].label], ['Night map', 'Flare'])
   assert.deepEqual(
     row.cells[0].says.map(({ act }) => act),
     ['Tap Storm signal'],
   )
+  assert.doesNotMatch(renderBoard(plan).html, /<span data-(?:step|rail)/)
 })
 
-check('several things to press are numbered, and what a row already said is not said again', () => {
+check('only the press that moves the row is ringed; other buttons are said quietly, once in a row', () => {
   const plan = example()
   const [first] = plan.screens[0].captures
   first.items.push({
@@ -425,20 +458,63 @@ check('several things to press are numbered, and what a row already said is not 
     box: { x: 40, y: 40, w: 10, h: 10 },
     interaction: { trigger: 'Tap the lamp', response: 'It dims.' },
   })
-  const { html } = renderBoard(plan)
-  assert.match(html, /<i[^>]*>2<\/i><b[^>]*>Tap the lamp<\/b> <span>It dims\.<\/span>/)
+  const [cell] = boardRows(plan)[0].cells
+  assert.deepEqual(
+    [cell.ring.n, cell.says.map(({ act, lead }) => [act, lead])],
+    [
+      1,
+      [
+        ['Tap Storm signal', true],
+        ['Tap the lamp', false],
+      ],
+    ],
+  )
   plan.flows[0].steps.splice(1, 0, { ...plan.flows[0].steps[0] })
   assert.equal(boardRows(plan)[0].cells[1].says.length, 0)
-  assert.equal(boardRows(plan)[0].cells[1].presses.length, 2)
+})
+
+check('nothing is ringed when time passes or the whole screen is the control', () => {
+  const plan = example()
+  const [item] = plan.screens[0].captures[0].items
+  item.box = { x: 0, y: 0, w: 100, h: 100 }
+  assert.deepEqual(codes(checkFlow(plan, HOME)), ['ring_too_large'])
+  item.ring = false
+  assert.deepEqual(checkFlow(plan, HOME), [])
+  assert.doesNotMatch(renderBoard(plan).html, /data-press="S1-default/)
+})
+
+check('words that would not be read are an error that says how much fits', () => {
+  const long = 'The boat rows out past the rocks and the keeper waits for it. '
+  const places = {
+    summary: (plan) => (plan.summary = long.repeat(5)),
+    name: (plan) => (plan.screens[0].captures[0].caption = long),
+    line: (plan) => (plan.flows[0].steps[0].note = long.repeat(3)),
+    press: (plan) => (plan.screens[0].captures[0].items[0].interaction.response = long.repeat(3)),
+  }
+  for (const [name, put] of Object.entries(places)) {
+    const plan = example()
+    put(plan)
+    assert.deepEqual(codes(checkFlow(plan, HOME)), ['too_long'], name)
+  }
 })
 
 check('the short example says every press of the full one', () => {
   const short = read('examples/flow.md')
   for (const [flow, row] of example().flows.entries())
     for (const cell of boardRows(example())[flow].cells.slice(1)) {
-      const act = cell.when.startsWith('With') ? 'Tap Storm signal' : cell.when
+      const { act } = cell.says.find(({ lead }) => lead)
       assert.ok(short.includes(`_${act}._`), `${row.name}: ${act}`)
     }
+})
+
+check('the look written down for a board made by hand is the look the script draws', () => {
+  const guide = read('references/flow-draft.md')
+  const plan = example()
+  plan.screens[0].captures[0].before = plan.screens[0].captures[0].image
+  const used = new Set(renderBoard(plan).html.match(/#[\da-f]{6}\b/g))
+  assert.ok(used.size > 8)
+  for (const color of used) assert.ok(guide.includes(color), color)
+  assert.ok(existsSync(path.join(HOME, 'board.jpg')))
 })
 
 check('a cell where nothing is pressed, or the press cannot be seen, is an error', () => {

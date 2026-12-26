@@ -47,7 +47,7 @@ board as data: a board of a few megabytes has opened empty.
 ## Video
 
 Upload the file and use a `video` element with a poster; embedded pages do not load. Browsers block autoplay unless the
-element is muted from code. `flow-board --canvas` does this and keeps the controls, so sound can be turned on.
+element is muted from code. `flow-board --canvas` does this, and shows the controls when the pointer comes to the video, so sound can be turned on.
 
 ## The playable build
 
