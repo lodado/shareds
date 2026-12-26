@@ -241,6 +241,11 @@ class MultiRunnerHookTests(integration.PackageFixture):
             "cd apps/web && " + run + "\nvitest run",
             "cd $APP && " + run,  # the folder is unknown here
             "cd apps/web && ./agent-test run -- vitest run",  # not the installed launcher
+            "cd apps/* && " + run,  # a pattern, not one folder
+            "cd {a,b} && " + run,
+            "cd -P && " + run,  # an option: runs in the home folder
+            "cd ~nosuchuser && vitest run",  # the lookup fails and must not raise
+            "cd 'a\0b' && vitest run",
         ]:
             with self.subTest(command=command):
                 self.assertTrue(hook.should_deny(command, str(self.root)))
@@ -275,6 +280,47 @@ class MultiRunnerHookTests(integration.PackageFixture):
         ]:
             with self.subTest(command=command):
                 self.assertTrue(hook.should_deny(command, str(self.root)))
+
+    def test_python_heredoc_whose_text_can_reach_a_shell_is_still_denied(self):
+        read = "python3 - <<'EOF'\nprint('OUT=$(npx vitest run)')\nEOF"
+        write = "python3 - <<'EOF'\nopen('run.sh','w').write('OUT=$(npx vitest run)')\nEOF"
+        for command in [
+            write + "\nbash run.sh",  # the text becomes a script and runs
+            write + "\nchmod +x run.sh && ./run.sh",
+            write + "\nsource run.sh",
+            write + "\n. run.sh",
+            write + "\nrtk proxy sh run.sh",
+            write + "\nnode run.sh",
+            "(" + read + "\n) | sh",  # its output runs
+            "{\n" + read + "\n} | sh",
+            "bash <(" + read + "\n)",
+            "source <(" + read + "\n)",
+            "(\n" + read + "\n) > run.sh; sh run.sh",
+            "for i in 1; do\n" + read + "\ndone | sh",
+            "eval \"$(echo ')'; " + read + "\n)\"",
+        ]:
+            with self.subTest(command=command):
+                self.assertTrue(hook.should_deny(command, str(self.root)))
+
+    def test_python_heredoc_that_reaches_a_launcher_indirectly_is_still_denied(self):
+        for source in [
+            "import sys, os as o\no.system('ls')",
+            "import os\nr=os\nr.system('ls')",
+            "import os\n(os).system('ls')",
+            "import os\nvars(os)['system']('ls')",
+            "import posix\nposix.system('ls')",
+            "import sh\nsh.ls()",
+            "import sys\nsys.modules['os']",
+            "def broken(:",  # does not parse
+        ]:
+            command = "python3 - <<'EOF'\n" + source + "\nprint('`vitest run`')\nEOF"
+            with self.subTest(command=command):
+                self.assertTrue(hook.should_deny(command, str(self.root)))
+
+    def test_python_source_that_only_quotes_a_launcher_or_import_is_text(self):
+        edit = "import re, json, os\nfrom pathlib import Path\ns = \"\"\"import { it } from 'vitest'\nsubprocess `vitest run`\n\"\"\"\nPath('a.ts').write_text(s)"
+        command = "python3 - <<'EOF'\n" + edit + "\nEOF\npnpm exec eslint a.ts"
+        self.assertFalse(hook.should_deny(command, str(self.root)))
 
     def test_a_variable_that_names_no_program_does_not_make_a_search_a_test_run(self):
         # $1, $p and $? are arguments here: grep, printf and echo still run, not a runner

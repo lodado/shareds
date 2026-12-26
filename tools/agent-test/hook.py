@@ -6,10 +6,12 @@ This is an accidental-bypass guard, not a sandbox:
 arbitrary programs can dynamically start test processes outside shell analysis.
 """
 
+import ast
 import json
 import re
 import shlex
 import sys
+import warnings
 from pathlib import Path
 
 from commands import CommandError, resolve, script_invocation, scripts_at, split_script
@@ -23,29 +25,83 @@ _HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"])([A-Za-z_][A-Za-z_0-9]*)\2")
 _COMMAND_START = re.compile(r"(?:^|\$\(|[;&|(`])[ \t]*")
 # Programs that only read a heredoc as text: a PR body or a commit message says cargo test, it does not run it.
 _DATA_SINKS = {"cat", "git", "gh"}
-# Python source that can start another program or load a test runner. Any match keeps the body in the analysis.
-_PYTHON_LAUNCH = re.compile(
-    r"subprocess|importlib|runpy|multiprocessing|asyncio|ctypes|pexpect|getattr|\bpty\b|__\w+__"
-    r"|\bos\s*\.\s*(?:system|popen|exec|spawn|posix_spawn|fork)|\bfrom\s+os\b|\bimport\s+os\s+as\b"
-    r"|\b(?:eval|exec|compile)\s*\(|\b(?:import|from)\b[^\n]*\b_?(?:pytest|unittest)\b"
-)
+# Modules a text edit needs. Python source that imports anything else stays in the analysis.
+_PYTHON_TEXT_MODULES = {
+    "ast", "base64", "collections", "copy", "csv", "datetime", "difflib", "functools", "glob", "hashlib", "html", "io",
+    "itertools", "json", "math", "os", "pathlib", "random", "re", "shutil", "statistics", "string", "sys", "tempfile",
+    "textwrap", "time", "typing", "unicodedata",
+}
+# Names that start a program (os.system, os.execv, ...) or reach one without naming it.
+_PYTHON_LAUNCH = re.compile(r"system|popen\w*|exec\w*|posix_spawn\w*|spawn\w*|fork\w*|eval|compile|getattr|vars|globals|locals|modules|__\w+__")
 
 
-def _python_text_edit(segment, substituted, body):
+def _python_starts_nothing(source):
+    """True when the source parses, imports only text modules, and uses no name that could start a program."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            if any(alias.name.split(".")[0] not in _PYTHON_TEXT_MODULES for alias in node.names):
+                return False
+        elif isinstance(node, ast.ImportFrom):
+            if node.level or node.module.split(".")[0] not in _PYTHON_TEXT_MODULES:
+                return False
+            if any(alias.name == "*" or _PYTHON_LAUNCH.fullmatch(alias.name) for alias in node.names):
+                return False
+        elif isinstance(node, (ast.Name, ast.Attribute)):
+            name = node.id if isinstance(node, ast.Name) else node.attr
+            # re.compile builds a pattern; the builtin compile builds code.
+            pattern = name == "compile" and isinstance(node, ast.Attribute)
+            if _PYTHON_LAUNCH.fullmatch(name) and name != "__name__" and not pattern:
+                return False
+    return True
+
+
+_SCRIPT_RUNNERS = {"node", "nodejs", "python", "python3", "tsx", "deno", "bun", "ruby", "perl"}
+
+
+def _runs_a_script(rest):
+    """True when a later command could run a file that the heredoc's program just wrote."""
+    segment = []
+    for token in [*_tokens(rest), ";"]:
+        if not _operator(token):
+            segment.append(token)
+            continue
+        words, segment = _strip_prefix(segment), []
+        while words and words[0] in {"if", "then", "else", "elif", "do", "!", "time", "{"}:
+            words = _strip_prefix(words[1:])
+        if not words:
+            continue
+        program = Path(words[0]).name
+        if program in _STRING_RUNNERS or words[0] in {"source", "."} or "/" in words[0] or "$" in words[0]:
+            return True
+        if program in _SCRIPT_RUNNERS and next((w for w in words[1:] if w == "-" or not w.startswith("-")), "-") != "-":
+            return True
+    return False
+
+
+def _python_text_edit(prefix, segment, body, rest):
     """True for `python3 [-flags] - [args] <<'EOF'` whose source starts no program: its strings are text, not commands.
 
-    The output of a substitution can run in the outer shell, and a redirect or a script file can turn the text into
-    a command, so those keep the body in the analysis."""
-    if substituted or _PYTHON_LAUNCH.search(body):
-        return False
+    Its output must go nowhere but the terminal: inside a group, a loop or a substitution, or with a redirect, another
+    command can still run the text. So can a later command that runs a script file."""
     try:
         tokens = _strip_prefix(_tokens(segment))
+        before = _tokens(prefix)
+        if "$(" in prefix or "`" in prefix or any(t in {"{", "do", "then", "else"} or (_operator(t) and set(t) & set("()")) for t in before):
+            return False
+        if not tokens or not re.fullmatch(r"python(?:3(?:\.\d+)?)?", Path(tokens[0]).name) or any(_operator(t) for t in tokens):
+            return False
+        flags = tokens[1 : tokens.index("-")] if "-" in tokens[1:] else tokens[1:]
+        if not all(re.fullmatch(r"-[BEIPqsSu]+", flag) for flag in flags) or _runs_a_script(rest):
+            return False
     except ValueError:
-        return False
-    if not tokens or not re.fullmatch(r"python(?:3(?:\.\d+)?)?", Path(tokens[0]).name) or any(_operator(t) for t in tokens):
-        return False
-    flags = tokens[1 : tokens.index("-")] if "-" in tokens[1:] else tokens[1:]
-    return all(re.fullmatch(r"-[BEIPqsSu]+", flag) for flag in flags)
+        return False  # an open quote: the reader sits inside a string that the shell still evaluates
+    return _python_starts_nothing(body)
 
 
 def _strip_data_heredocs(command):
@@ -72,14 +128,12 @@ def _strip_data_heredocs(command):
         segment = before[starts[-1].end():] if starts else ""
         word = re.match(r"[A-Za-z0-9_./~-]+", segment)
         sink = bool(word) and Path(word.group()).name in _DATA_SINKS
-        # An unclosed $( or ` before the marker, on any line: the reader's output goes back to the shell.
-        prefix = command[: marker.start()]
-        substituted = any(prefix.endswith(inner) for inner in _substitutions(prefix)) or prefix.count("`") % 2 == 1
         body_start = line_end + 1
         offset = body_start
         for line in command[body_start:].split("\n"):
             if (line.strip("\t") if marker.group(1) else line) == marker.group(3):
-                if not sink and not _python_text_edit(segment, substituted, command[body_start:offset]):
+                body, rest = command[body_start:offset], command[offset + len(line):]
+                if not sink and not _python_text_edit(command[:marker.start()], segment, body, rest):
                     break
                 command = command[:body_start] + command[offset:]
                 pos = body_start + len(line)
@@ -250,9 +304,11 @@ def _scheduled_after_cd(command, cwd):
     Only && qualifies: after `;` the tests would still run, in the wrong folder, when cd fails."""
     try:
         tokens = _tokens(command)
-    except ValueError:
+        if tokens[2:3] != ["&&"] or tokens[1].startswith("-") or any(c in tokens[1] for c in "*?[{"):
+            return False
+        return _cd_target(tokens[:2], cwd) is not None and _wrapped(tokens[3:], command)
+    except (ValueError, RuntimeError, OSError):
         return False
-    return tokens[2:3] == ["&&"] and _cd_target(tokens[:2], cwd) is not None and _wrapped(tokens[3:], command)
 
 
 def should_deny(command, cwd):
