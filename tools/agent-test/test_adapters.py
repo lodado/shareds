@@ -222,6 +222,118 @@ class MultiRunnerHookTests(integration.PackageFixture):
             with self.subTest(command=command):
                 self.assertTrue(hook.should_deny(command, str(self.root)))
 
+    def test_cd_before_one_scheduled_run_is_allowed(self):
+        run = "rtk proxy ~/.local/bin/agent-test run -- vitest run src/a.test.ts"
+        for command in [
+            "cd " + shlex.quote(str(self.root)) + " && " + run,
+            "cd apps/web && ~/.local/bin/agent-test run --runner generic -- pnpm --dir . test",
+        ]:
+            with self.subTest(command=command):
+                self.assertFalse(hook.should_deny(command, str(self.root)))
+
+    def test_cd_does_not_excuse_anything_beyond_one_scheduled_run(self):
+        run = "rtk proxy ~/.local/bin/agent-test run -- vitest run"
+        for command in [
+            "cd apps/web && vitest run",  # not scheduled
+            "cd apps/web; " + run,  # runs in the wrong folder when cd fails
+            "cd apps/web && " + run + " | tail -5",  # the pipe hides the exit status
+            "cd apps/web && " + run + " && vitest run",
+            "cd apps/web && " + run + "\nvitest run",
+            "cd $APP && " + run,  # the folder is unknown here
+            "cd apps/web && ./agent-test run -- vitest run",  # not the installed launcher
+            "cd apps/* && " + run,  # a pattern, not one folder
+            "cd {a,b} && " + run,
+            "cd +1 && " + run,  # an entry of the directory stack
+            "cd -P && " + run,  # an option: runs in the home folder
+            "cd ~nosuchuser && vitest run",  # the lookup fails and must not raise
+            "cd 'a\0b' && vitest run",
+        ]:
+            with self.subTest(command=command):
+                self.assertTrue(hook.should_deny(command, str(self.root)))
+
+    def test_python_heredoc_that_only_edits_text_is_not_a_test_run(self):
+        # a document edit: the backticks and the line that starts with a runner are Python string text
+        edit = "p='notes.md'\ns=open(p).read()\ns=s.replace('OLD', \"\"\"run `vitest run` first\nvitest run\n\"\"\")\nopen(p,'w').write(s)"
+        for command in [
+            "python3 - <<'EOF'\n" + edit + "\nEOF",
+            "python3 -I - <<'EOF'\n" + edit + "\nEOF",
+            "cd apps/web\npython3 - <<'EOF'\n" + edit + "\nEOF\ngit diff --stat",
+            "rtk proxy python3 -I - notes.md <<'EOF'\n" + edit + "\nEOF",
+        ]:
+            with self.subTest(command=command):
+                self.assertFalse(hook.should_deny(command, str(self.root)))
+
+    def test_python_heredoc_that_could_start_a_test_is_still_denied(self):
+        text = "\nprint('`vitest run`')\n"
+        for command in [
+            "python3 - <<'EOF'\nimport subprocess" + text + "EOF",
+            "python3 - <<'EOF'\nimport os\nos.system('ls')" + text + "EOF",
+            "python3 - <<'EOF'\nfrom os import system" + text + "EOF",
+            "python3 - <<'EOF'\n__import__('os')" + text + "EOF",
+            "python3 - <<'EOF'\nimport pytest" + text + "EOF",
+            "python3 - <<EOF" + text + "EOF",  # unquoted: the body expands
+            "python3 - <<'EOF' | sh" + text + "EOF",  # its output runs
+            "eval \"$(python3 - <<'EOF'" + text + "EOF\n)\"",
+            "eval \"$(\npython3 - <<'EOF'" + text + "EOF\n)\"",  # the substitution opened a line earlier
+            "python3 - > run.sh <<'EOF'" + text + "EOF\nsh run.sh",
+            "python3 build.py <<'EOF'" + text + "EOF",  # the script decides what its input does
+            "python3 - <<'EOF'" + text + "EOF\nvitest run",
+        ]:
+            with self.subTest(command=command):
+                self.assertTrue(hook.should_deny(command, str(self.root)))
+
+    def test_python_heredoc_whose_text_can_reach_a_shell_is_still_denied(self):
+        read = "python3 - <<'EOF'\nprint('OUT=$(npx vitest run)')\nEOF"
+        write = "python3 - <<'EOF'\nopen('run.sh','w').write('OUT=$(npx vitest run)')\nEOF"
+        for command in [
+            write + "\nbash run.sh",  # the text becomes a script and runs
+            write + "\nchmod +x run.sh && ./run.sh",
+            write + "\nsource run.sh",
+            write + "\n. run.sh",
+            write + "\nrtk proxy sh run.sh",
+            write + "\nnode run.sh",
+            write + "\nnpx tsx run.ts",
+            write + "\npnpm exec tsx run.ts",
+            write + "\nuv run run.py",
+            write + "\npython3.12 run.py",
+            write + "\nmake unit",
+            write + "\npnpm check:unit",  # the text may have added this script
+            write + "\ncat run.sh | xargs -I{} sh -c {}",
+            write + "\necho \"$(node run.mjs)\"",
+            write + "\npython3 - <<'EOF'\nimport subprocess\nsubprocess.run(['bash', 'run.sh'])\nEOF",
+            "(" + read + "\n) | sh",  # its output runs
+            "{\n" + read + "\n} | sh",
+            "bash <(" + read + "\n)",
+            "source <(" + read + "\n)",
+            "(\n" + read + "\n) > run.sh; sh run.sh",
+            "for i in 1; do\n" + read + "\ndone | sh",
+            "eval \"$(echo ')'; " + read + "\n)\"",
+        ]:
+            with self.subTest(command=command):
+                self.assertTrue(hook.should_deny(command, str(self.root)))
+
+    def test_python_heredoc_that_reaches_a_launcher_indirectly_is_still_denied(self):
+        for source in [
+            "import sys, os as o\no.system('ls')",
+            "import os\nr=os\nr.system('ls')",
+            "import os\n(os).system('ls')",
+            "import os\nvars(os)['system']('ls')",
+            "import posix\nposix.system('ls')",
+            "import sh\nsh.ls()",
+            "import sys\nsys.modules['os']",
+            "def broken(:",  # does not parse
+        ]:
+            command = "python3 - <<'EOF'\n" + source + "\nprint('`vitest run`')\nEOF"
+            with self.subTest(command=command):
+                self.assertTrue(hook.should_deny(command, str(self.root)))
+
+    def test_python_source_that_only_quotes_a_launcher_or_import_is_text(self):
+        edit = "import re, json, os\nfrom pathlib import Path\ns = \"\"\"import { it } from 'vitest'\nsubprocess `vitest run`\n\"\"\"\nPath('a.ts').write_text(s)"
+        for after in ["pnpm exec eslint --fix a.ts", "npx prettier --write a.ts && git diff --stat | cat", "cd apps/web; rtk proxy pnpm exec tsc --noEmit -p . | tail -5; echo \"exit $?\""]:
+            command = "python3 - <<'EOF'\n" + edit + "\nEOF\n" + after
+            with self.subTest(command=command):
+                self.assertFalse(hook.should_deny(command, str(self.root)))
+
     def test_a_variable_that_names_no_program_does_not_make_a_search_a_test_run(self):
         # $1, $p and $? are arguments here: grep, printf and echo still run, not a runner
         for command in [

@@ -27,6 +27,12 @@ behavior tests, and it does not create a visual baseline or issue `BROWSER_VERIF
 Environment·harness problems (server cannot start, tooling missing, chromium not installed, etc.) are not
 a QUESTION — finish with a FAIL report that states the cause.
 
+## Auditing existing tests
+
+When the request is which existing tests are worth keeping, or to prune a slow, flaky or bloated suite, follow
+[`references/test-audit.md`](references/test-audit.md) instead of the steps below. It reports keep, trim or delete with
+evidence per test, and removes a test only when the user asked for the removal.
+
 ## Step 0: Where the expectations come from
 
 - Low risk (static display, pure synchronous helper) proceeds with the expectation written in the

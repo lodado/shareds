@@ -6,10 +6,12 @@ This is an accidental-bypass guard, not a sandbox:
 arbitrary programs can dynamically start test processes outside shell analysis.
 """
 
+import ast
 import json
 import re
 import shlex
 import sys
+import warnings
 from pathlib import Path
 
 from commands import CommandError, resolve, script_invocation, scripts_at, split_script
@@ -23,13 +25,98 @@ _HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"])([A-Za-z_][A-Za-z_0-9]*)\2")
 _COMMAND_START = re.compile(r"(?:^|\$\(|[;&|(`])[ \t]*")
 # Programs that only read a heredoc as text: a PR body or a commit message says cargo test, it does not run it.
 _DATA_SINKS = {"cat", "git", "gh"}
+# Modules a text edit needs. Python source that imports anything else stays in the analysis.
+_PYTHON_TEXT_MODULES = {
+    "ast", "base64", "collections", "copy", "csv", "datetime", "difflib", "functools", "glob", "hashlib", "html", "io",
+    "itertools", "json", "math", "os", "pathlib", "random", "re", "shutil", "statistics", "string", "sys", "tempfile",
+    "textwrap", "time", "typing", "unicodedata",
+}
+# Names that start a program (os.system, os.execv, ...) or reach one without naming it.
+_PYTHON_LAUNCH = re.compile(r"system|popen\w*|exec\w*|posix_spawn\w*|spawn\w*|fork\w*|eval|compile|getattr|vars|globals|locals|modules|__\w+__")
+
+
+def _python_starts_nothing(source):
+    """True when the source parses, imports only text modules, and uses no name that could start a program."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            if any(alias.name.split(".")[0] not in _PYTHON_TEXT_MODULES for alias in node.names):
+                return False
+        elif isinstance(node, ast.ImportFrom):
+            if node.level or node.module.split(".")[0] not in _PYTHON_TEXT_MODULES:
+                return False
+            if any(alias.name == "*" or _PYTHON_LAUNCH.fullmatch(alias.name) for alias in node.names):
+                return False
+        elif isinstance(node, (ast.Name, ast.Attribute)):
+            name = node.id if isinstance(node, ast.Name) else node.attr
+            # re.compile builds a pattern; the builtin compile builds code.
+            pattern = name == "compile" and isinstance(node, ast.Attribute)
+            if _PYTHON_LAUNCH.fullmatch(name) and name != "__name__" and not pattern:
+                return False
+    return True
+
+
+# Commands that read, move or format files and run none of them.
+_FILE_COMMANDS = {
+    "cat", "cd", "cp", "cut", "diff", "echo", "eslint", "git", "grep", "head", "jq", "ls", "mkdir", "mv", "prettier", "printf",
+    "pwd", "rg", "rm", "sed", "sort", "tail", "tr", "true", "tsc", "uniq", "wc",
+}
+
+
+def _only_file_commands(rest):
+    """True when no later command could run a file or a package script that the heredoc's program just wrote.
+
+    A list of allowed commands, because the ways to run a file (npx tsx, make, uv, ...) have no end."""
+    if any(mark in rest for mark in ("$(", "`", "<<")):
+        return False
+    segment = []
+    for token in [*_tokens(rest), ";"]:
+        if not _operator(token):
+            segment.append(token)
+            continue
+        if set(token) & set("()"):
+            return False
+        words, segment = _strip_prefix(segment), []
+        if words[:2] == ["pnpm", "exec"]:
+            words = words[2:]
+        elif words[:1] == ["npx"]:
+            words = words[1:]
+        if words and words[0] not in _FILE_COMMANDS:
+            return False
+    return True
+
+
+def _python_text_edit(prefix, segment, body, rest):
+    """True for `python3 [-flags] - [args] <<'EOF'` whose source starts no program: its strings are text, not commands.
+
+    Its output must go nowhere but the terminal: inside a group, a loop or a substitution, or with a redirect, another
+    command can still run the text. So can a later command, unless it only reads or formats files."""
+    try:
+        tokens = _strip_prefix(_tokens(segment))
+        before = _tokens(prefix)
+        if "$(" in prefix or "`" in prefix or any(t in {"{", "do", "then", "else"} or (_operator(t) and set(t) & set("()")) for t in before):
+            return False
+        if not tokens or not re.fullmatch(r"python(?:3(?:\.\d+)?)?", Path(tokens[0]).name) or any(_operator(t) for t in tokens):
+            return False
+        flags = tokens[1 : tokens.index("-")] if "-" in tokens[1:] else tokens[1:]
+        if not all(re.fullmatch(r"-[BEIPqsSu]+", flag) for flag in flags) or not _only_file_commands(rest):
+            return False
+    except ValueError:
+        return False  # an open quote: the reader sits inside a string that the shell still evaluates
+    return _python_starts_nothing(body)
 
 
 def _strip_data_heredocs(command):
     """Drop the body of a quoted heredoc that a text-only program reads.
 
     A quoted delimiter (<<'EOF') makes the body literal: nothing in it expands or runs. It is removed from the analysis only
-    when its reader is a data sink and nothing else follows the marker on its line (a pipe to a shell, a second command);
+    when its reader is a data sink, or Python whose source starts no program (_python_text_edit), and nothing else follows
+    the marker on its line (a pipe to a shell, a second command);
     a missing terminator or any other reader (bash, python, ...) leaves the command as it was, so those stay denied."""
     pos = 0
     while True:
@@ -45,13 +132,16 @@ def _strip_data_heredocs(command):
             continue
         before = command[line_start:marker.start()]
         starts = list(_COMMAND_START.finditer(before))
-        word = re.match(r"[A-Za-z0-9_./~-]+", before[starts[-1].end():]) if starts else None
-        if not word or Path(word.group()).name not in _DATA_SINKS:
-            continue
+        segment = before[starts[-1].end():] if starts else ""
+        word = re.match(r"[A-Za-z0-9_./~-]+", segment)
+        sink = bool(word) and Path(word.group()).name in _DATA_SINKS
         body_start = line_end + 1
         offset = body_start
         for line in command[body_start:].split("\n"):
             if (line.strip("\t") if marker.group(1) else line) == marker.group(3):
+                body, rest = command[body_start:offset], command[offset + len(line):]
+                if not sink and not _python_text_edit(command[:marker.start()], segment, body, rest):
+                    break
                 command = command[:body_start] + command[offset:]
                 pos = body_start + len(line)
                 break
@@ -215,9 +305,23 @@ def _scan(command, cwd, seen=()):
         return bool(_TEST_LOOKING.search(command))
 
 
+def _scheduled_after_cd(command, cwd):
+    """True for `cd <literal folder> && agent-test run ...` with nothing after it.
+
+    Only && qualifies: after `;` the tests would still run, in the wrong folder, when cd fails."""
+    try:
+        tokens = _tokens(command)
+        if tokens[2:3] != ["&&"] or tokens[1].startswith(("-", "+")) or any(c in tokens[1] for c in "*?[{"):
+            return False
+        return _cd_target(tokens[:2], cwd) is not None and _wrapped(tokens[3:], command)
+    except (ValueError, RuntimeError, OSError):
+        return False
+
+
 def should_deny(command, cwd):
     """Public classifier. Exceptions fail closed only for test-looking input."""
-    return _scan(_strip_data_heredocs(command), cwd)
+    command = _strip_data_heredocs(command)
+    return not _scheduled_after_cd(command, cwd) and _scan(command, cwd)
 
 
 def _cd_target(tokens, cwd):

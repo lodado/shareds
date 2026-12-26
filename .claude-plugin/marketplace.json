@@ -59,7 +59,7 @@
     {
       "name": "test",
       "description": "Deterministic frontend behavior tests from approved spec rules.",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "author": {
         "name": "lodado"
       },
@@ -155,7 +155,7 @@
     {
       "name": "harness-team",
       "description": "Direct execution with carry-over fixes and a separate self-review for risky work or on request.",
-      "version": "0.9.1",
+      "version": "0.9.2",
       "author": {
         "name": "lodado"
       },

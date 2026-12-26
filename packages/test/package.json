@@ -1,6 +1,6 @@
 {
   "name": "@lodado/test-plugin",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Claude Code / Codex plugin for deterministic frontend behavior testing from approved spec rules.",
   "private": true,
   "scripts": {

@@ -91,3 +91,24 @@ test('loads async harness guidance only for async tests, outside the generic han
   assert.match(asyncGuide, /Test cancellation separately/)
   assert.match(asyncGuide, /Disabling retry.*does not test retry policy/)
 })
+
+test('judges existing tests by evidence and never deletes one to reach GREEN', async () => {
+  const [skill, audit] = await Promise.all([
+    readFile(join(skillDirectory, 'SKILL.md'), 'utf8'),
+    readFile(join(skillDirectory, 'references/test-audit.md'), 'utf8'),
+  ])
+
+  assert.match(skill, /which existing tests are worth keeping[\s\S]{0,120}references\/test-audit\.md/)
+  assert.match(audit, /never justifies deleting a test to get to GREEN/)
+  assert.match(audit, /Delete or trim only when the user asked for the removal/)
+  // 유지 조건이 삭제 사유보다 우선하고, 위험한 동작은 실패 기록이 없어도 남긴다
+  assert.match(audit, /Keep wins over every deletion reason/)
+  assert.match(audit, /state, order, count, permission or money behavior/)
+  assert.match(audit, /Break the behavior it names and it still passes/)
+  assert.match(audit, /A flaky or slow test is not a deletion reason/)
+  assert.match(audit, /the verdict is undetermined, not delete/)
+  // 실패할 수 없는 테스트는 규칙의 소유자가 아니다: 규칙을 먼저 실제로 검증하는 테스트로 바꾼다
+  assert.match(audit, /owns a rule\s+only when breaking that rule makes it fail/)
+  assert.match(audit, /replace the\s+test before deleting it/)
+  assert.match(audit, /leaves no changes behind/)
+})
