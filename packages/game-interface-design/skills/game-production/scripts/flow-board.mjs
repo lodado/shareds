@@ -196,6 +196,8 @@ function hidden({ box }, { x, y, w, h }) {
 
 function checkPresses({ capture, item }, where, report) {
   const presses = pressesOf(capture)
+  if (presses.some(({ n }) => !Number.isInteger(n) || n < 1))
+    report('bad_item_number', `${where}: an item's n is a whole number from 1.`)
   if (!presses.includes(item))
     report(
       'nothing_pressed',
@@ -357,7 +359,7 @@ function ringHtml(cell, item, number) {
   const bottom = Math.min(height, down(item.box.y + item.box.h - y) + RING)
   const [w, h] = [right - left, bottom - top]
   const mark = number ? `<i style="position: absolute; left: -3px; top: -3px; ${NUMBERED}">${number}</i>` : ''
-  return `<div data-press="${escapeHtml(cell.id)}.${item.n}" style="position: absolute; left: ${Math.round(
+  return `<div data-press="${escapeHtml(cell.id)}.${escapeHtml(item.n)}" style="position: absolute; left: ${Math.round(
     left,
   )}px; top: ${Math.round(top)}px; width: ${Math.round(w)}px; height: ${Math.round(
     h,

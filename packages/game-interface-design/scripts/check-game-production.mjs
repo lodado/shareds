@@ -456,6 +456,15 @@ check('a cell where nothing is pressed, or the press cannot be seen, is an error
   assert.deepEqual(codes(checkFlow(cropped, HOME)), ['press_not_visible'])
 })
 
+check('an item number that is not a number is refused, and never reaches the page as markup', () => {
+  const plan = example()
+  const [item] = plan.screens[0].captures[0].items
+  item.n = '1"><img src=x onerror=alert(1)>'
+  for (const { steps } of plan.flows) for (const step of steps) if (step.capture === 'S1-default') step.item = item.n
+  assert.deepEqual(codes(checkFlow(plan, HOME)), ['bad_item_number'])
+  assert.doesNotMatch(renderBoard(plan).html, /<img src=x/)
+})
+
 check('a number in what a press does must be in a rule too', () => {
   const plan = example()
   plan.screens[0].captures[0].items[0].interaction.response = 'Opens the sheet in 777 ms.'
