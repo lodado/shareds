@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 // Measures integrated loudness and true peak with ffmpeg. It says whether a file fits the mix, never whether it sounds good.
 import { spawnSync } from 'node:child_process'
-import { realpathSync } from 'node:fs'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { runCommand } from './command.mjs'
 
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
 const reading = (text) => (text === '-inf' ? Number.NEGATIVE_INFINITY : Number(text))
@@ -64,11 +63,4 @@ function main(argv) {
   return failed > 0 ? 1 : 0
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2))
-  } catch (error) {
-    console.error(error.message)
-    process.exitCode = 2
-  }
-}
+runCommand(import.meta.url, main)

@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // Lists the files that differ from the last published version, so an upload names only those.
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { runCommand } from './command.mjs'
 
 // Notes between scripts and the system's own litter are not part of the canvas.
 const isUploaded = (name) => !name.startsWith('.') && !name.endsWith('.page.json')
@@ -65,11 +64,4 @@ function main(argv) {
   return 0
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2))
-  } catch (error) {
-    console.error(error.message)
-    process.exitCode = 2
-  }
-}
+runCommand(import.meta.url, main)

@@ -195,7 +195,7 @@ game-interface-design/
     game-production/
       SKILL.md
       references/                           기획, 플로우 시안, 그림, 효과음, 음악, 캔버스, 프로필
-      scripts/                              flow-board.mjs(플로우 보드), canvas-merge.mjs·canvas-changed.mjs(함께 쓰는 캔버스), loudness.mjs
+      scripts/                              flow-board.mjs(플로우 보드), canvas-merge.mjs·canvas-changed.mjs(함께 쓰는 캔버스), loudness.mjs, command.mjs(명령의 공통 틀)
       examples/lighthouse/                  가상의 등대 게임 계획 파일과 화면
   scripts/                                  검사기, 스캐폴드, 테스트
 ```

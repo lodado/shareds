@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { runCommand } from './command.mjs'
 
 const NOW = { en: 'Now', ko: '지금' }
 const PAGE = { padding: 48, gap: 44, portrait: 390, landscape: 844 }
@@ -491,11 +491,4 @@ function main(argv) {
   return 0
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2))
-  } catch (error) {
-    console.error(error.message)
-    process.exitCode = 2
-  }
-}
+runCommand(import.meta.url, main)

@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // Puts boards on one page of a canvas other people are editing: everything it was not told to touch stays as it is live.
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+import { runCommand } from './command.mjs'
 
 const GAP = 80
 const rightEdge = (boards) => Math.max(...boards.map((board) => (board.x ?? 0) + (board.w ?? 0)))
@@ -76,11 +75,4 @@ function main(argv) {
   return 0
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2))
-  } catch (error) {
-    console.error(error.message)
-    process.exitCode = 2
-  }
-}
+runCommand(import.meta.url, main)
