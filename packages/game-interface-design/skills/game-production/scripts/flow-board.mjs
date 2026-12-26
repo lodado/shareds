@@ -14,9 +14,9 @@ const WHOLE = { x: 0, y: 0, w: 100, h: 100 }
 const RING = 4
 const BADGE = 24
 const LARGEST_RING = 1 / 3
-const TEXT = { name: 22, line: 17, quiet: 16, widest: 460 }
-// How many lines each text may take in a cell as wide as a phone; the summary runs across the top.
-const FITS = { summary: 2, name: 1, line: 3, press: 3 }
+const TEXT = { title: 34, row: 28, summary: 20, goal: 18, name: 22, line: 17, quiet: 16, widest: 460 }
+// How many lines each text may take in a cell as wide as a phone; the title, the summary and the row's words run wider.
+const FITS = { title: 1, summary: 2, row: 1, goal: 2, name: 1, line: 3, press: 3 }
 const COLOR = {
   page: '#0f1419',
   rail: '#56646f',
@@ -31,7 +31,7 @@ const COLOR = {
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
 const MADE = 'flow-board'
 const LARGEST_FRAME = 8000
-const SUMMARY_WIDTH = 900
+const HEAD_WIDTH = 900
 const FONT = "Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif"
 const NUMBER = /(?<![A-Z\d.])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/gi
 
@@ -154,7 +154,8 @@ function rowOf({ flow, steps }, lang) {
       width,
       height,
     }
-    return capture.before ? [today, cell] : [cell]
+    const again = known[position - 1]?.capture === capture
+    return capture.before && !again ? [today, cell] : [cell]
   })
   return { title: flow.name, goal: flow.goal, compare: Boolean(compare), cells }
 }
@@ -230,7 +231,12 @@ function checkNumbers(texts, where, allowed, report) {
     )
 }
 
-const share = ({ box }, shown) => (box.w * box.h) / (shown.w * shown.h)
+/** How much of what a cell shows lies inside the box. */
+function share({ box }, shown) {
+  const across = Math.min(box.x + box.w, shown.x + shown.w) - Math.max(box.x, shown.x)
+  const down = Math.min(box.y + box.h, shown.y + shown.h) - Math.max(box.y, shown.y)
+  return (across * down) / (shown.w * shown.h)
+}
 
 /** A press the board cannot ring: no box, or one that reaches outside what the cell shows. */
 function hidden({ box }, { x, y, w, h }) {
@@ -261,6 +267,9 @@ function checkPresses({ capture, item }, where, report) {
     )
 }
 
+/** The room above a picture for the words beside the number, or inside an idea's chip. */
+const labelRoom = (capture, compare) => frameOf(capture).width - (compare ? 16 : 48)
+
 /** Text a reader would skip. The estimate runs a little wide, so a tenth is forgiven. */
 function checkLength(texts, where, report) {
   for (const [what, text, size, most, width = PAGE.portrait] of texts) {
@@ -272,6 +281,14 @@ function checkLength(texts, where, report) {
 
 function checkCells({ flow, steps }, allowed, report) {
   checkNumbers([flow.goal], `${flow.id ?? flow.name}, goal`, allowed, report)
+  checkLength(
+    [
+      ['name of the row', flow.name, TEXT.row, FITS.row, HEAD_WIDTH],
+      ['goal', flow.goal, TEXT.goal, FITS.goal, HEAD_WIDTH],
+    ],
+    flow.id ?? flow.name,
+    report,
+  )
   steps.forEach((entry, position) => {
     const where = `${flow.id ?? flow.name}, cell ${position + 1}`
     if (!entry.capture) return report('unknown_capture', `${where}: no capture is called "${entry.step.capture}".`)
@@ -285,10 +302,18 @@ function checkCells({ flow, steps }, allowed, report) {
     checkPresses(entry, where, report)
     // A screen's name ("Chapter 1") is not a claim about a rule, so it is not read here.
     const { caption, beforeCaption, beforeNote } = entry.capture
-    const says = saysOf(entry)
+    const says = saysOf(entry, { compare: flow.compare })
+    const label = labelOf(entry, previous?.capture && previous, flow.compare)
     const does = says.flatMap(({ act, result }) => [act, result])
     checkLength(
       [
+        [
+          flow.compare ? 'name of the idea' : "screen's name",
+          label,
+          TEXT.quiet,
+          1,
+          labelRoom(entry.capture, flow.compare),
+        ],
         ['name', caption, TEXT.name, FITS.name],
         ['name of today', beforeCaption, TEXT.name, FITS.name],
         ['line', entry.step.note, TEXT.line, FITS.line],
@@ -317,7 +342,14 @@ export function checkFlow(plan, dir) {
   const rules = list(plan.policies)
   const allowed = rules.length > 0 ? new Set(rules.flatMap((policy) => numbersIn(policy.rule))) : null
   checkNumbers([plan.summary], 'summary', allowed, report)
-  checkLength([['summary', plan.summary, 20, FITS.summary, SUMMARY_WIDTH]], 'top of the board', report)
+  checkLength(
+    [
+      ['title', plan.title, TEXT.title, FITS.title, HEAD_WIDTH],
+      ['summary', plan.summary, TEXT.summary, FITS.summary, HEAD_WIDTH],
+    ],
+    'top of the board',
+    report,
+  )
   for (const flow of flows) checkCells(flow, allowed, report)
   const shown = flows.flatMap((flow) => flow.steps).filter((entry) => entry.capture)
   for (const capture of new Set(shown.map((entry) => entry.capture))) checkPicture(capture, dir, capture.id, report)
@@ -419,8 +451,23 @@ function picture(cell, { sheet, sheetPath, source }) {
 
 const within = (value, least, most) => Math.min(Math.max(value, least), most)
 
-/** The ring around what is pressed, 4 px outside it, and the cell's number at its corner. A small target keeps its number
- * clear of it. */
+/** Where the number of a ring goes: on its top left corner, or for a small target outside the corner that has room. */
+function numberSpot(ring, frame) {
+  const small = Math.min(ring.right - ring.left, ring.bottom - ring.top) < 2 * BADGE
+  const farthest = { x: frame.width - BADGE - 2, y: frame.height - BADGE - 2 }
+  const near = small ? BADGE - 4 : BADGE / 2
+  const corners = [
+    [ring.left - near, ring.top - near],
+    [ring.right - 4, ring.top - near],
+    [ring.left - near, ring.bottom - 4],
+    [ring.right - 4, ring.bottom - 4],
+  ]
+  const fits = ([x, y]) => x >= 2 && y >= 2 && x <= farthest.x && y <= farthest.y
+  const [x, y] = (small && corners.find(fits)) || corners[0]
+  return [within(x, 2, farthest.x), within(y, 2, farthest.y)].map(Math.round)
+}
+
+/** The ring around what is pressed, 4 px outside it, and the cell's number at a corner. */
 function ringHtml(cell) {
   if (!cell.ring) return ''
   const { width, height, scale } = frameOf(cell)
@@ -438,9 +485,8 @@ function ringHtml(cell) {
     h,
   )}px; box-sizing: border-box; border: 3px solid ${COLOR.press}; border-radius: 8px; pointer-events: none"></div>`
   if (cell.number === undefined) return ring
-  const off = Math.min(w, h) < 2 * BADGE ? BADGE - 4 : BADGE / 2
-  const badge = [within(left - off, 2, width - BADGE - 2), within(top - off, 2, height - BADGE - 2)].map(Math.round)
-  return `${ring}<span aria-hidden="true" style="position: absolute; left: ${badge[0]}px; top: ${badge[1]}px; width: ${BADGE}px; height: ${BADGE}px; border-radius: 12px; background: ${COLOR.press}; color: #ffffff; font-size: 14px; font-weight: 700; line-height: ${BADGE}px; text-align: center; pointer-events: none">${cell.number}</span>`
+  const badge = numberSpot({ left, top, right: left + w, bottom: top + h }, { width, height })
+  return `${ring}<span data-number="${cell.number}" aria-hidden="true" style="position: absolute; left: ${badge[0]}px; top: ${badge[1]}px; width: ${BADGE}px; height: ${BADGE}px; border-radius: 12px; background: ${COLOR.press}; color: #ffffff; font-size: 14px; font-weight: 700; line-height: ${BADGE}px; text-align: center; pointer-events: none">${cell.number}</span>`
 }
 
 const LOSS = `background: ${COLOR.lossChip}; color: ${COLOR.loss}`
@@ -465,7 +511,7 @@ function saysHtml(says) {
 /** How the words above a picture look: today is an outline, an idea a chip, a screen's name plain text. */
 function labelLook({ today, number, bad }) {
   if (today) return `${CHIP}; box-shadow: inset 0 0 0 1px ${COLOR.rail}; color: ${COLOR.quiet}`
-  if (number !== undefined) return `font-size: 16px; line-height: 1.45; color: ${bad ? COLOR.loss : COLOR.quiet}`
+  if (number !== undefined) return `font-size: 16px; line-height: 1.45; color: ${COLOR.quiet}`
   return `${CHIP}; ${bad ? LOSS : IDEA}`
 }
 
@@ -477,10 +523,15 @@ function bandHtml(cell, gap) {
     parts.push(
       `<span data-step style="flex: none; width: 36px; height: 36px; border-radius: 18px; ${colors}; font-size: 18px; font-weight: 700; line-height: 36px; text-align: center">${cell.number}</span>`,
     )
-  if (cell.label) parts.push(`<span style="flex: none; ${labelLook(cell)}">${escapeHtml(cell.label)}</span>`)
+  if (cell.label)
+    parts.push(
+      `<span style="flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; ${labelLook(
+        cell,
+      )}">${escapeHtml(cell.label)}</span>`,
+    )
   if (gap !== undefined)
     parts.push(
-      `<span data-rail style="flex: 1; height: 2px; margin-right: -${gap}px; background: ${COLOR.rail}"></span>`,
+      `<span data-rail style="flex: 1 0 12px; height: 2px; margin-right: -${gap}px; background: ${COLOR.rail}"></span>`,
     )
   return `<div style="display: flex; align-items: center; gap: 12px; height: 36px">${parts.join('')}</div>`
 }
@@ -535,9 +586,9 @@ function rowHtml(row, options) {
   return `<section style="display: flex; flex-direction: column; gap: 24px; padding-top: 28px; border-top: 1px solid ${
     COLOR.edge
   }">
-<div style="display: flex; flex-direction: column; gap: 6px"><h2 style="margin: 0; font-size: 28px; line-height: 1.2">${escapeHtml(
-    row.title,
-  )}</h2>${paragraph(row.goal, 18)}</div>
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: ${HEAD_WIDTH}px"><h2 style="margin: 0; font-size: ${
+    TEXT.row
+  }px; line-height: 1.2">${escapeHtml(row.title)}</h2>${paragraph(row.goal, TEXT.goal)}</div>
 <div style="display: flex; gap: ${PAGE.gap}px; ${options.wrap}align-items: flex-start">
 ${cellsHtml(row, options)}
 </div>
@@ -551,8 +602,17 @@ function cellHeight(cell) {
   const words = 29 * lines(cell.name, TEXT.name) + 6 + 27 * lines(cell.line, TEXT.line)
   return 36 + 14 + height + 14 + words + 10 + says.reduce((sum, tall) => sum + tall, 0)
 }
-const rowHeight = (row) =>
-  30 + 34 + (isText(row.goal) ? 33 : 0) + 24 + Math.max(0, ...row.cells.map((cell) => cellHeight(cell)))
+/** A title and the paragraph under it, on a board this wide inside its padding. */
+function headHeight([title, titleSize], [text, size], gap, inner) {
+  const width = Math.min(inner, HEAD_WIDTH)
+  const under = isText(text) ? gap + 1.5 * size * linesOf(text, size, width) : 0
+  return Math.ceil(1.2 * titleSize * Math.max(1, linesOf(title, titleSize, width)) + under)
+}
+const rowHeight = (row, inner) =>
+  30 +
+  headHeight([row.title, TEXT.row], [row.goal, TEXT.goal], 6, inner) +
+  24 +
+  Math.max(0, ...row.cells.map((cell) => cellHeight(cell)))
 const spaceAfter = (cell) => (cell.today ? PAGE.pair : PAGE.gap)
 const rowWidth = ({ cells }) =>
   cells.reduce((sum, cell) => sum + frameOf(cell).width + spaceAfter(cell), 0) - (cells.length > 0 ? PAGE.gap : 0)
@@ -563,7 +623,8 @@ const START_VIDEOS = `const calm = matchMedia('(prefers-reduced-motion: reduce)'
 const start = () => { for (const video of document.querySelectorAll('video:not([data-started])')) { if (calm.matches) return; video.muted = true; video.play().then(() => { video.dataset.started = ''; video.controls = false }, () => {}) } }
 for (const event of ['loadeddata', 'canplay']) document.addEventListener(event, start, true)
 for (const event of ['pointerenter', 'focusin']) document.addEventListener(event, ({ target }) => { if (target.tagName === 'VIDEO') target.controls = true }, true)
-document.addEventListener('pointerleave', ({ target, pointerType }) => { if (target.tagName === 'VIDEO' && pointerType === 'mouse' && !target.paused) target.controls = false }, true)
+document.addEventListener('pointerleave', ({ target, pointerType }) => { if (target.tagName === 'VIDEO' && pointerType === 'mouse' && !target.paused && target !== document.activeElement) target.controls = false }, true)
+document.addEventListener('focusout', ({ target }) => { if (target.tagName === 'VIDEO' && !target.paused) target.controls = false }, true)
 for (const wait of [0, 500, 1500, 4000]) setTimeout(start, wait)`
 const CANVAS_SCRIPT = `class Component extends DCLogic {
 componentDidMount() {
@@ -595,11 +656,13 @@ export function renderBoard(plan, { page, height, sheet: sheetFile, urls, link =
   const copies = sheetFile ? copiesOf(rows, sheetFile) : new Map()
   const files = [...(sheet ? [sheetFile] : []), ...copies.keys()]
   const width = 2 * PAGE.padding + Math.max(PAGE.portrait, ...rows.map((row) => rowWidth(row)))
-  const boardHeight = height ?? 2 * PAGE.padding + 90 + rows.reduce((sum, row) => sum + 32 + rowHeight(row), 0)
+  const inner = width - 2 * PAGE.padding
+  const top = headHeight([plan.title, TEXT.title], [plan.summary, TEXT.summary], 10, inner)
+  const boardHeight = height ?? 2 * PAGE.padding + top + rows.reduce((sum, row) => sum + 32 + rowHeight(row, inner), 0)
   const wrap = canvas ? '' : 'flex-wrap: wrap; '
-  const head = `<div style="display: flex; flex-direction: column; gap: 10px"><h1 style="margin: 0; font-size: 34px; line-height: 1.2">${escapeHtml(
-    plan.title,
-  )}</h1><div style="max-width: ${SUMMARY_WIDTH}px">${paragraph(plan.summary, 20)}</div></div>`
+  const head = `<div style="display: flex; flex-direction: column; gap: 10px; max-width: ${HEAD_WIDTH}px"><h1 style="margin: 0; font-size: ${
+    TEXT.title
+  }px; line-height: 1.2">${escapeHtml(plan.title)}</h1>${paragraph(plan.summary, TEXT.summary)}</div>`
   const body = [head, ...rows.map((row) => rowHtml(row, { sheet, sheetPath, source, wrap }))].join('\n')
   const size = canvas ? `width: ${width}px; height: ${boardHeight}px` : `max-width: ${width}px`
   const board = `<div${canvas ? '' : ' class="board"'} style="${size}; box-sizing: border-box; padding: ${
@@ -609,18 +672,18 @@ export function renderBoard(plan, { page, height, sheet: sheetFile, urls, link =
   }; color: #ffffff; font-family: ${FONT}; display: flex; flex-direction: column; gap: 32px">\n${body}\n</div>`
   const lang = plan.lang === 'ko' ? 'ko' : 'en'
   const made = escapeHtml(JSON.stringify({ page: page ?? null, files }))
-  const top = `<!doctype html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="${MADE}" content="${made}">\n<title>${escapeHtml(
+  const start = `<!doctype html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="${MADE}" content="${made}">\n<title>${escapeHtml(
     plan.title,
   )}</title>`
   // A plain page is read in a window, so it is drawn smaller: four phones fit across a laptop.
   const near = canvas
     ? ''
-    : '.board{zoom:.75}@media(max-width:520px){.board{zoom:.72;padding:20px!important}.board section{overflow-x:auto}[data-rail]{margin-right:0!important}}'
+    : '.board{zoom:.75}.board section{overflow-x:auto}@media(max-width:520px){.board{zoom:.72;padding:20px!important}[data-rail]{margin-right:0!important}}'
   const style = `<style>body{margin:0;background:${COLOR.page};word-break:keep-all}${near}</style>`
   const moving = rows.some((row) => row.cells.some((cell) => cell.video)) ? `<script>${START_VIDEOS}</script>\n` : ''
   const html = canvas
-    ? `${top}\n<script src="./support.js"></script>\n</head>\n<body>\n<x-dc>\n<helmet>\n${style}\n</helmet>\n${board}\n</x-dc>\n<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":${width},"height":${boardHeight}}}'>\n${CANVAS_SCRIPT}\n</script>\n</body>\n</html>\n`
-    : `${top}\n${style}\n</head>\n<body>\n${board}\n${moving}</body>\n</html>\n`
+    ? `${start}\n<script src="./support.js"></script>\n</head>\n<body>\n<x-dc>\n<helmet>\n${style}\n</helmet>\n${board}\n</x-dc>\n<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":${width},"height":${boardHeight}}}'>\n${CANVAS_SCRIPT}\n</script>\n</body>\n</html>\n`
+    : `${start}\n${style}\n</head>\n<body>\n${board}\n${moving}</body>\n</html>\n`
   return { html, width, height: boardHeight, sheet, copies, files }
 }
 

@@ -95,12 +95,19 @@ check('the shipped example passes and reads as rows in the order a player meets 
 })
 
 check('the outcome that leads to the next cell comes first, the others follow quietly', () => {
-  const refused = boardRows(example()).find((row) => row.cells.some((cell) => cell.bad))
+  const plan = example()
+  const [item] = plan.screens[0].captures.find(({ id }) => id === 'S1-low').items
+  item.interaction = {
+    trigger: 'Tap the lamp',
+    response: 'It dims.',
+    alternatives: [{ when: 'Tap Storm signal', response: 'The sheet opens.', to: 'S2-short' }],
+  }
+  const refused = boardRows(plan).find((row) => row.cells.some((cell) => cell.bad))
   assert.deepEqual(
     refused.cells[0].says.map(({ act, lead }) => [act, lead]),
     [
-      ['With fewer than 20 oil', true],
-      ['Tap Storm signal', false],
+      ['Tap Storm signal', true],
+      ['Tap the lamp', false],
     ],
   )
 })
@@ -287,10 +294,11 @@ check('a video has controls, so its sound can be heard, and hides them until som
 
 check('a packed sheet crops every still cell from one picture', () => {
   const plan = example()
+  plan.flows[0].steps.push({ ...plan.flows[0].steps[0] })
   const { html, sheet } = renderBoard(plan, { sheet: 'media/sheet.jpg' })
   const cells = boardRows(plan).flatMap((row) => row.cells)
   const pictures = new Set(cells.map((cell) => cell.image)).size
-  assert.ok(pictures < cells.length, 'the example shows one capture twice')
+  assert.ok(pictures < cells.length, 'one capture is shown twice')
   assert.equal(sheet.tiles.length, pictures)
   assert.equal(new Set(sheet.tiles.map(({ x, y }) => `${x},${y}`)).size, pictures)
   assert.equal([...html.matchAll(/src="media\/sheet\.jpg"/g)].length, cells.length)
@@ -490,6 +498,10 @@ check('words that would not be read are an error that says how much fits', () =>
     name: (plan) => (plan.screens[0].captures[0].caption = long),
     line: (plan) => (plan.flows[0].steps[0].note = long.repeat(3)),
     press: (plan) => (plan.screens[0].captures[0].items[0].interaction.response = long.repeat(3)),
+    title: (plan) => (plan.title = long),
+    row: (plan) => (plan.flows[0].name = long.repeat(2)),
+    goal: (plan) => (plan.flows[0].goal = long.repeat(5)),
+    screen: (plan) => (plan.screens[2].name = long),
   }
   for (const [name, put] of Object.entries(places)) {
     const plan = example()
@@ -498,22 +510,104 @@ check('words that would not be read are an error that says how much fits', () =>
   }
 })
 
+check('an idea is held to the room of its own name, and to no text the board leaves out', () => {
+  const ideas = (when, response) => {
+    const plan = example()
+    plan.policies = []
+    plan.flows = [{ ...plan.flows[0], compare: true, steps: plan.flows[0].steps.slice(0, 2) }]
+    const { interaction } = plan.screens[0].captures[0].items[0]
+    interaction.alternatives = [{ when, response, to: 'S2-default' }]
+    delete interaction.to
+    return codes(checkFlow(plan, HOME))
+  }
+  assert.deepEqual(ideas('Flare', 'The boat rows out past the rocks. '.repeat(9)), [])
+  assert.deepEqual(ideas('A flare that the keeper lights by hand every night', 'A flare.'), ['too_long'])
+})
+
+check('today is shown once when two steps stand on one capture', () => {
+  const plan = example()
+  plan.screens[0].captures[0].before = plan.screens[0].captures[0].image
+  plan.flows[0].steps.splice(1, 0, { ...plan.flows[0].steps[0] })
+  assert.deepEqual(
+    boardRows(plan)[0].cells.map(({ today }) => Boolean(today)),
+    [true, false, false, false, false, false],
+  )
+})
+
+check('the number never covers a small target, wherever the target is', () => {
+  const plan = example()
+  const [item] = plan.screens[0].captures[0].items
+  const spots = [
+    [2, 1],
+    [90, 1],
+    [2, 96],
+    [90, 96],
+    [45, 45],
+  ]
+  for (const [x, y] of spots) {
+    item.box = { x, y, w: 8, h: 3.5 }
+    const { html } = renderBoard(plan)
+    const [left, top] = /<span data-number="1"[^>]*left: (\d+)px; top: (\d+)px/.exec(html).slice(1).map(Number)
+    const target = { left: (390 * x) / 100, top: (844 * y) / 100, w: 31.2, h: 29.5 }
+    const apart =
+      left + 24 <= target.left + 1 ||
+      left >= target.left + target.w - 1 ||
+      top + 24 <= target.top + 1 ||
+      top >= target.top + target.h - 1
+    assert.ok(apart, `${x},${y}: number at ${left},${top}`)
+    assert.ok(left >= 0 && top >= 0 && left + 24 <= 390 && top + 24 <= 844)
+  }
+})
+
+check('a ring is measured by what the crop leaves of it', () => {
+  const plan = example()
+  const [capture] = plan.screens[0].captures
+  capture.crop = { x: 0, y: 0, w: 100, h: 50 }
+  capture.items[0].box = { x: 0, y: 45, w: 100, h: 35 }
+  assert.deepEqual(checkFlow(plan, HOME), [])
+})
+
+check('a canvas board keeps room for a long summary and goal on a narrow board', () => {
+  const plan = example()
+  plan.flows = [{ ...plan.flows[0], steps: plan.flows[0].steps.slice(0, 1) }]
+  const { height } = renderBoard(plan, { page: 'rescue' })
+  plan.flows[0].goal =
+    'The keeper sees the boat come back before the lamp is lit again, and hears who was on it. '.repeat(2)
+  assert.ok(renderBoard(plan, { page: 'rescue' }).height >= height + 5 * 27)
+  plan.summary = 'The lamp stays.'
+  assert.ok(renderBoard(plan, { page: 'rescue' }).height < height + 6 * 27)
+})
+
 check('the short example says every press of the full one', () => {
   const short = read('examples/flow.md')
   for (const [flow, row] of example().flows.entries())
-    for (const cell of boardRows(example())[flow].cells.slice(1)) {
+    for (const cell of boardRows(example())[flow].cells) {
       const { act } = cell.says.find(({ lead }) => lead)
       assert.ok(short.includes(`_${act}._`), `${row.name}: ${act}`)
     }
 })
 
 check('the look written down for a board made by hand is the look the script draws', () => {
-  const guide = read('references/flow-draft.md')
+  const byHand = read('references/flow-draft.md').split('### By hand')[1].split('\n## ')[0]
   const plan = example()
+  plan.summary = 'The lamp stays.'
+  plan.flows[0].goal = 'One boat.'
   plan.screens[0].captures[0].before = plan.screens[0].captures[0].image
-  const used = new Set(renderBoard(plan).html.match(/#[\da-f]{6}\b/g))
-  assert.ok(used.size > 8)
-  for (const color of used) assert.ok(guide.includes(color), color)
+  const { html } = renderBoard(plan, { page: 'rescue' })
+  const colors = new Set(html.match(/#[\da-f]{6}\b/g))
+  assert.ok(colors.size > 8)
+  for (const color of colors) assert.ok(byHand.includes(color), color)
+  const named = ['font-size', 'gap', 'padding', 'padding-top', 'border-radius']
+  const sizes = new Set(
+    html
+      .split(/[;"]/)
+      .map((part) => part.trim().split(': '))
+      .filter(([property]) => named.includes(property))
+      .flatMap(([, value]) => value.split(' ').filter((size) => size.endsWith('px')))
+      .map((size) => Number.parseInt(size, 10)),
+  )
+  assert.ok(sizes.size > 10)
+  for (const size of sizes) assert.match(byHand, new RegExp(`(?<![\\d#])${size}(?!\\d)`), `${size}px`)
   assert.ok(existsSync(path.join(HOME, 'board.jpg')))
 })
 
@@ -712,10 +806,10 @@ check('a plan without rules says what was not checked, and a board too large for
   save()
   assert.match(draw('board.html').stdout, /note: nothing is refused: Only the feel changes\.\n/)
   assert.match(draw('board.html').stdout, /note: R-01 is on no screen: It cannot be seen\.\n/)
-  assert.match(draw('board.html').stdout, /2 rows, 7 cells, /)
+  assert.match(draw('board.html').stdout, /2 rows, 6 cells, /)
   plan.screens[0].captures[0].before = plan.screens[0].captures[0].image
   save()
-  assert.match(draw('board.html').stdout, /2 rows, 7 cells and 1 of today, /)
+  assert.match(draw('board.html').stdout, /2 rows, 6 cells and 1 of today, /)
   plan.policies = []
   for (const capture of captures(plan)) for (const item of capture.items) item.refs = []
   save()

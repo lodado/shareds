@@ -7,8 +7,8 @@ screen, in the same reply.
 
 ![The example board](../examples/lighthouse/board.jpg)
 
-This is the look to match. Open it before you draw. `flow-board` draws it; when you build a board by hand on a canvas, use
-the values under [By hand](#by-hand).
+This is the look to match. Open it before you draw. `flow-board` draws it; when you build a board by hand on a canvas,
+use the values under [By hand](#by-hand).
 
 - **A row per subject, a cell per moment**, in the order a player meets them: the first place it shows, the tap, the
   choice, the turn after, what it leads to later, the way out.
@@ -17,10 +17,10 @@ the values under [By hand](#by-hand).
 - **One press per cell**: a red ring around the thing pressed, with the cell's number at its corner. It is the press that
   leads to the next cell. Ring the button, not the area around it. When time passes, or the whole screen is the control,
   ring nothing (`"ring": false` on the item).
-- **Three steps of text under the picture**, never more: the name in bold, the line, then
-  the press as a chip with an arrow to what it does. Other ways out (close, not enough, a second tap) follow in grey.
-- **Today stands close beside its cell**, a quarter of the usual gap away, with grey words and no number: `before`. A change to
-  something that exists, a rule as much as a picture, needs it. This is often the clearest pair on the board.
+- **Three steps of text under the picture**, never more: the name in bold, the line, then the press as a chip with an
+  arrow to what it does. Other ways out (close, not enough, a second tap) follow in grey.
+- **Today stands close beside its cell**, a quarter of the usual gap away, with grey words and no number: `before`. A
+  change to something that exists, a rule as much as a picture, needs it. This is often the clearest pair on the board.
 - **Ideas to choose from** carry their name as a chip, and have no numbers and no rail: nothing follows anything.
 - **Cells of one size in a row.** Crop a wide game to the part that matters (`crop`), the same share in every cell, so the
   text in it can be read. Cut a video before you place it: the half that never changes makes the row twice as tall.
@@ -40,7 +40,7 @@ And what it holds:
 | Text    | Room                    | What it says                                                       | Not                                                       |
 | ------- | ----------------------- | ------------------------------------------------------------------ | --------------------------------------------------------- |
 | Summary | 2 lines at the top      | What stays as it is                                                | How the draft was made                                    |
-| Row     | a few words             | The subject: "When it is refused"                                  | "Flow 2: error handling"                                  |
+| Row     | a few words, 1 line     | The subject: "When it is refused"                                  | "Flow 2: error handling"                                  |
 | Name    | 2 to 4 words, 1 line    | What this moment is: "The price first"                             | The screen's name again, or the press that led here       |
 | Line    | 1 or 2 sentences        | What the picture cannot show: when, how much, until when           | What anyone sees: "A sheet with a Send button opens"      |
 | Press   | the player's own action | "Tap Send", "보내기를 누르면", "After 2 nights"                    | "User clicks the CTA"                                     |
@@ -51,23 +51,23 @@ press, the first one says it. `flow-board` stops with `too_long` when a text doe
 
 ### By hand
 
-| Part                 | Value                                                                                                                                           |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Board                | `#0f1419`, padding 48, 32 between rows, a 1 px `#3a464f` line and 28 above each row                                                             |
-| Type                 | One sans family. Title 34, row 28, name 22, line and result 17, the rest 16. Bold for titles, names and numbers only                            |
-| Colours              | Titles, names and results `#ffffff`, lines `#e6eaec`, quiet text `#aeb8be`                                                                      |
-| Picture              | 390 wide for a phone, radius 12, 1 px `#3a464f` outline, 44 between cells, 12 between today and new                                             |
-| Rail                 | 2 px `#56646f` through the middle of 36 px circles, `#e6eaec` with `#0f1419` numbers; it ends at the last cell. A loss: `#4a1f1c` and `#ffb4a8` |
-| Ring                 | 3 px `#ff3b30`, radius 8, 4 px outside the target. The number: a 24 px circle of the same red, white 14 px, on the top left corner              |
-| Chip                 | `#27323b`, padding 2 and 8, radius 4, 16 px; for the quiet outcomes only a 1 px `#3a464f` outline                                               |
-| From picture to text | 14 to the picture on both sides, 6 between texts, no text wider than 460                                                                        |
+| Part      | Value                                                                                                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Board     | `#0f1419`, padding 48, 32 between rows, a 1 px `#3a464f` line and 28 above each row                                                                                                       |
+| Type      | One sans family. Title 34, summary 20, row 28, its goal 18, name 22, line and result 17, the quiet outcomes 16. Bold for titles, names and numbers only                                   |
+| Colours   | Titles, names and results `#ffffff`, lines `#e6eaec`, quiet text and screen names `#aeb8be`                                                                                               |
+| Picture   | 390 wide for a phone, radius 12, 1 px `#3a464f` outline, 44 between cells, 12 between today and new                                                                                       |
+| Rail      | 2 px `#56646f` through the middle of 36 px circles, `#e6eaec` with 18 px `#0f1419` numbers; the screen's name 12 beside, 16 px. It ends at the last cell. A loss: `#4a1f1c` and `#ffb4a8` |
+| Ring      | 3 px `#ff3b30`, radius 8, 4 px outside the target. The number: a 24 px circle of the same red, white 14 px, on the top left corner; beside a target smaller than 48 px, never on it       |
+| Chip      | `#27323b`, padding 2 and 8, radius 4, 16 px. A quiet outcome has a 1 px `#3a464f` outline instead, "Now" a 1 px `#56646f` one                                                             |
+| Distances | 24 under a row's head, 14 above and below the picture, 10 under the title, 6 between texts and 10 above the first press, no text wider than 460                                           |
 
 ## Rows first
 
 Write the rows as text before any picture, one line per cell: what the player sees, what they press, what happens then.
 [The short example](../examples/flow.md) is the whole form. Then put them in the plan file and read them against the
-rules. A rule with no cell is a missing cell, or a rule nobody will notice in play. Read each row as the player: would they know this is here, what to press, what it
-costs, and that it worked?
+rules. A rule with no cell is a missing cell, or a rule nobody will notice in play. Read each row as the player: would
+they know this is here, what to press, what it costs, and that it worked?
 
 ## Real screens
 
@@ -135,7 +135,8 @@ outcomes, the `when` names the other case: "If the next run is lost". `screen-pl
 cell sits inside a main row; that warning can stay.
 
 Ideas to choose from are outcomes too: the item that starts the moment gets one alternative per idea, with the idea's name
-as its `when`, and the row gets `"compare": true`, which takes the numbers and the rail away. A cell that skips a few actions says them in the `when`: "Fight the beast in the cave and win".
+as its `when`, and the row gets `"compare": true`, which takes the numbers and the rail away. A cell that skips a few
+actions says them in the `when`: "Fight the beast in the cave and win".
 
 Measure boxes from the running page with that skill's `snippet`: the ring is drawn there. Give a capture the item the row
 moves on, the other ways out worth a grey line, and those a rule needs, no more. A `missing_state` warning can stay as well.
