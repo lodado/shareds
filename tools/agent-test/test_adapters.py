@@ -222,6 +222,60 @@ class MultiRunnerHookTests(integration.PackageFixture):
             with self.subTest(command=command):
                 self.assertTrue(hook.should_deny(command, str(self.root)))
 
+    def test_cd_before_one_scheduled_run_is_allowed(self):
+        run = "rtk proxy ~/.local/bin/agent-test run -- vitest run src/a.test.ts"
+        for command in [
+            "cd " + shlex.quote(str(self.root)) + " && " + run,
+            "cd apps/web && ~/.local/bin/agent-test run --runner generic -- pnpm --dir . test",
+        ]:
+            with self.subTest(command=command):
+                self.assertFalse(hook.should_deny(command, str(self.root)))
+
+    def test_cd_does_not_excuse_anything_beyond_one_scheduled_run(self):
+        run = "rtk proxy ~/.local/bin/agent-test run -- vitest run"
+        for command in [
+            "cd apps/web && vitest run",  # not scheduled
+            "cd apps/web; " + run,  # runs in the wrong folder when cd fails
+            "cd apps/web && " + run + " | tail -5",  # the pipe hides the exit status
+            "cd apps/web && " + run + " && vitest run",
+            "cd apps/web && " + run + "\nvitest run",
+            "cd $APP && " + run,  # the folder is unknown here
+            "cd apps/web && ./agent-test run -- vitest run",  # not the installed launcher
+        ]:
+            with self.subTest(command=command):
+                self.assertTrue(hook.should_deny(command, str(self.root)))
+
+    def test_python_heredoc_that_only_edits_text_is_not_a_test_run(self):
+        # a document edit: the backticks and the line that starts with a runner are Python string text
+        edit = "p='notes.md'\ns=open(p).read()\ns=s.replace('OLD', \"\"\"run `vitest run` first\nvitest run\n\"\"\")\nopen(p,'w').write(s)"
+        for command in [
+            "python3 - <<'EOF'\n" + edit + "\nEOF",
+            "python3 -I - <<'EOF'\n" + edit + "\nEOF",
+            "cd apps/web\npython3 - <<'EOF'\n" + edit + "\nEOF\ngit diff --stat",
+            "rtk proxy python3 -I - notes.md <<'EOF'\n" + edit + "\nEOF",
+        ]:
+            with self.subTest(command=command):
+                self.assertFalse(hook.should_deny(command, str(self.root)))
+
+    def test_python_heredoc_that_could_start_a_test_is_still_denied(self):
+        text = "\nprint('`vitest run`')\n"
+        for command in [
+            "python3 - <<'EOF'\nimport subprocess" + text + "EOF",
+            "python3 - <<'EOF'\nimport os\nos.system('ls')" + text + "EOF",
+            "python3 - <<'EOF'\nfrom os import system" + text + "EOF",
+            "python3 - <<'EOF'\n__import__('os')" + text + "EOF",
+            "python3 - <<'EOF'\nimport pytest" + text + "EOF",
+            "python3 - <<EOF" + text + "EOF",  # unquoted: the body expands
+            "python3 - <<'EOF' | sh" + text + "EOF",  # its output runs
+            "eval \"$(python3 - <<'EOF'" + text + "EOF\n)\"",
+            "eval \"$(\npython3 - <<'EOF'" + text + "EOF\n)\"",  # the substitution opened a line earlier
+            "python3 - > run.sh <<'EOF'" + text + "EOF\nsh run.sh",
+            "python3 build.py <<'EOF'" + text + "EOF",  # the script decides what its input does
+            "python3 - <<'EOF'" + text + "EOF\nvitest run",
+        ]:
+            with self.subTest(command=command):
+                self.assertTrue(hook.should_deny(command, str(self.root)))
+
     def test_a_variable_that_names_no_program_does_not_make_a_search_a_test_run(self):
         # $1, $p and $? are arguments here: grep, printf and echo still run, not a runner
         for command in [

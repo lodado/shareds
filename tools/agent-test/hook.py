@@ -23,13 +23,37 @@ _HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"])([A-Za-z_][A-Za-z_0-9]*)\2")
 _COMMAND_START = re.compile(r"(?:^|\$\(|[;&|(`])[ \t]*")
 # Programs that only read a heredoc as text: a PR body or a commit message says cargo test, it does not run it.
 _DATA_SINKS = {"cat", "git", "gh"}
+# Python source that can start another program or load a test runner. Any match keeps the body in the analysis.
+_PYTHON_LAUNCH = re.compile(
+    r"subprocess|importlib|runpy|multiprocessing|asyncio|ctypes|pexpect|getattr|\bpty\b|__\w+__"
+    r"|\bos\s*\.\s*(?:system|popen|exec|spawn|posix_spawn|fork)|\bfrom\s+os\b|\bimport\s+os\s+as\b"
+    r"|\b(?:eval|exec|compile)\s*\(|\b(?:import|from)\b[^\n]*\b_?(?:pytest|unittest)\b"
+)
+
+
+def _python_text_edit(segment, substituted, body):
+    """True for `python3 [-flags] - [args] <<'EOF'` whose source starts no program: its strings are text, not commands.
+
+    The output of a substitution can run in the outer shell, and a redirect or a script file can turn the text into
+    a command, so those keep the body in the analysis."""
+    if substituted or _PYTHON_LAUNCH.search(body):
+        return False
+    try:
+        tokens = _strip_prefix(_tokens(segment))
+    except ValueError:
+        return False
+    if not tokens or not re.fullmatch(r"python(?:3(?:\.\d+)?)?", Path(tokens[0]).name) or any(_operator(t) for t in tokens):
+        return False
+    flags = tokens[1 : tokens.index("-")] if "-" in tokens[1:] else tokens[1:]
+    return all(re.fullmatch(r"-[BEIPqsSu]+", flag) for flag in flags)
 
 
 def _strip_data_heredocs(command):
     """Drop the body of a quoted heredoc that a text-only program reads.
 
     A quoted delimiter (<<'EOF') makes the body literal: nothing in it expands or runs. It is removed from the analysis only
-    when its reader is a data sink and nothing else follows the marker on its line (a pipe to a shell, a second command);
+    when its reader is a data sink, or Python whose source starts no program (_python_text_edit), and nothing else follows
+    the marker on its line (a pipe to a shell, a second command);
     a missing terminator or any other reader (bash, python, ...) leaves the command as it was, so those stay denied."""
     pos = 0
     while True:
@@ -45,13 +69,18 @@ def _strip_data_heredocs(command):
             continue
         before = command[line_start:marker.start()]
         starts = list(_COMMAND_START.finditer(before))
-        word = re.match(r"[A-Za-z0-9_./~-]+", before[starts[-1].end():]) if starts else None
-        if not word or Path(word.group()).name not in _DATA_SINKS:
-            continue
+        segment = before[starts[-1].end():] if starts else ""
+        word = re.match(r"[A-Za-z0-9_./~-]+", segment)
+        sink = bool(word) and Path(word.group()).name in _DATA_SINKS
+        # An unclosed $( or ` before the marker, on any line: the reader's output goes back to the shell.
+        prefix = command[: marker.start()]
+        substituted = any(prefix.endswith(inner) for inner in _substitutions(prefix)) or prefix.count("`") % 2 == 1
         body_start = line_end + 1
         offset = body_start
         for line in command[body_start:].split("\n"):
             if (line.strip("\t") if marker.group(1) else line) == marker.group(3):
+                if not sink and not _python_text_edit(segment, substituted, command[body_start:offset]):
+                    break
                 command = command[:body_start] + command[offset:]
                 pos = body_start + len(line)
                 break
@@ -215,9 +244,21 @@ def _scan(command, cwd, seen=()):
         return bool(_TEST_LOOKING.search(command))
 
 
+def _scheduled_after_cd(command, cwd):
+    """True for `cd <literal folder> && agent-test run ...` with nothing after it.
+
+    Only && qualifies: after `;` the tests would still run, in the wrong folder, when cd fails."""
+    try:
+        tokens = _tokens(command)
+    except ValueError:
+        return False
+    return tokens[2:3] == ["&&"] and _cd_target(tokens[:2], cwd) is not None and _wrapped(tokens[3:], command)
+
+
 def should_deny(command, cwd):
     """Public classifier. Exceptions fail closed only for test-looking input."""
-    return _scan(_strip_data_heredocs(command), cwd)
+    command = _strip_data_heredocs(command)
+    return not _scheduled_after_cd(command, cwd) and _scan(command, cwd)
 
 
 def _cd_target(tokens, cwd):
