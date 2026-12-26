@@ -107,4 +107,8 @@ test('judges existing tests by evidence and never deletes one to reach GREEN', a
   assert.match(audit, /Break the behavior it names and it still passes/)
   assert.match(audit, /A flaky or slow test is not a deletion reason/)
   assert.match(audit, /the verdict is undetermined, not delete/)
+  // 실패할 수 없는 테스트는 규칙의 소유자가 아니다: 규칙을 먼저 실제로 검증하는 테스트로 바꾼다
+  assert.match(audit, /owns a rule\s+only when breaking that rule makes it fail/)
+  assert.match(audit, /replace the\s+test before deleting it/)
+  assert.match(audit, /leaves no changes behind/)
 })

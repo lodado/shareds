@@ -55,7 +55,7 @@ line and new file; do not sample or accept "generally fine."
   each declared mistake scenario is shown not to have happened.
 - Behavior: empty/null inputs, boundaries, errors, retries, concurrency, ordering, and every affected caller.
 - Tests: new behavior has regression coverage that fails without the change; no weakened, skipped, or deleted checks
-  (except tests the user asked to prune that meet the applicable test skill's deletion criteria), lint suppressions,
+  (except tests the user asked to prune that meet the applicable test skill's deletion or trim criteria), lint suppressions,
   type escapes, or widened ignores.
 - Fit: surrounding conventions and all required docs, manifests, versions, and contract tests are updated.
 - Cleanup: no debug output, temporary files, TODOs, commented-out code, unrelated changes, or formatting churn.

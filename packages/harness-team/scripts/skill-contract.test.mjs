@@ -87,5 +87,5 @@ test('keeps the direct workflow, review boundaries, and carry-over', async () =>
 test('lets a requested test prune through the review only on the test skill criteria', async () => {
   const skill = await read('skills/harness-team/SKILL.md')
   assert.match(skill, /no\s+weakened,\s+skipped,\s+or\s+deleted\s+checks/)
-  assert.match(skill, /except\s+tests\s+the\s+user\s+asked\s+to\s+prune[\s\S]{0,80}deletion\s+criteria/)
+  assert.match(skill, /except\s+tests\s+the\s+user\s+asked\s+to\s+prune[\s\S]{0,80}deletion\s+or\s+trim\s+criteria/)
 })
