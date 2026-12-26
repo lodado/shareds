@@ -243,6 +243,7 @@ class MultiRunnerHookTests(integration.PackageFixture):
             "cd apps/web && ./agent-test run -- vitest run",  # not the installed launcher
             "cd apps/* && " + run,  # a pattern, not one folder
             "cd {a,b} && " + run,
+            "cd +1 && " + run,  # an entry of the directory stack
             "cd -P && " + run,  # an option: runs in the home folder
             "cd ~nosuchuser && vitest run",  # the lookup fails and must not raise
             "cd 'a\0b' && vitest run",
@@ -291,6 +292,15 @@ class MultiRunnerHookTests(integration.PackageFixture):
             write + "\n. run.sh",
             write + "\nrtk proxy sh run.sh",
             write + "\nnode run.sh",
+            write + "\nnpx tsx run.ts",
+            write + "\npnpm exec tsx run.ts",
+            write + "\nuv run run.py",
+            write + "\npython3.12 run.py",
+            write + "\nmake unit",
+            write + "\npnpm check:unit",  # the text may have added this script
+            write + "\ncat run.sh | xargs -I{} sh -c {}",
+            write + "\necho \"$(node run.mjs)\"",
+            write + "\npython3 - <<'EOF'\nimport subprocess\nsubprocess.run(['bash', 'run.sh'])\nEOF",
             "(" + read + "\n) | sh",  # its output runs
             "{\n" + read + "\n} | sh",
             "bash <(" + read + "\n)",
@@ -319,8 +329,10 @@ class MultiRunnerHookTests(integration.PackageFixture):
 
     def test_python_source_that_only_quotes_a_launcher_or_import_is_text(self):
         edit = "import re, json, os\nfrom pathlib import Path\ns = \"\"\"import { it } from 'vitest'\nsubprocess `vitest run`\n\"\"\"\nPath('a.ts').write_text(s)"
-        command = "python3 - <<'EOF'\n" + edit + "\nEOF\npnpm exec eslint a.ts"
-        self.assertFalse(hook.should_deny(command, str(self.root)))
+        for after in ["pnpm exec eslint --fix a.ts", "npx prettier --write a.ts && git diff --stat | cat", "cd apps/web; rtk proxy pnpm exec tsc --noEmit -p . | tail -5; echo \"exit $?\""]:
+            command = "python3 - <<'EOF'\n" + edit + "\nEOF\n" + after
+            with self.subTest(command=command):
+                self.assertFalse(hook.should_deny(command, str(self.root)))
 
     def test_a_variable_that_names_no_program_does_not_make_a_search_a_test_run(self):
         # $1, $p and $? are arguments here: grep, printf and echo still run, not a runner

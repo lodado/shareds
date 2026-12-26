@@ -61,34 +61,41 @@ def _python_starts_nothing(source):
     return True
 
 
-_SCRIPT_RUNNERS = {"node", "nodejs", "python", "python3", "tsx", "deno", "bun", "ruby", "perl"}
+# Commands that read, move or format files and run none of them.
+_FILE_COMMANDS = {
+    "cat", "cd", "cp", "cut", "diff", "echo", "eslint", "git", "grep", "head", "jq", "ls", "mkdir", "mv", "prettier", "printf",
+    "pwd", "rg", "rm", "sed", "sort", "tail", "tr", "true", "tsc", "uniq", "wc",
+}
 
 
-def _runs_a_script(rest):
-    """True when a later command could run a file that the heredoc's program just wrote."""
+def _only_file_commands(rest):
+    """True when no later command could run a file or a package script that the heredoc's program just wrote.
+
+    A list of allowed commands, because the ways to run a file (npx tsx, make, uv, ...) have no end."""
+    if any(mark in rest for mark in ("$(", "`", "<<")):
+        return False
     segment = []
     for token in [*_tokens(rest), ";"]:
         if not _operator(token):
             segment.append(token)
             continue
+        if set(token) & set("()"):
+            return False
         words, segment = _strip_prefix(segment), []
-        while words and words[0] in {"if", "then", "else", "elif", "do", "!", "time", "{"}:
-            words = _strip_prefix(words[1:])
-        if not words:
-            continue
-        program = Path(words[0]).name
-        if program in _STRING_RUNNERS or words[0] in {"source", "."} or "/" in words[0] or "$" in words[0]:
-            return True
-        if program in _SCRIPT_RUNNERS and next((w for w in words[1:] if w == "-" or not w.startswith("-")), "-") != "-":
-            return True
-    return False
+        if words[:2] == ["pnpm", "exec"]:
+            words = words[2:]
+        elif words[:1] == ["npx"]:
+            words = words[1:]
+        if words and words[0] not in _FILE_COMMANDS:
+            return False
+    return True
 
 
 def _python_text_edit(prefix, segment, body, rest):
     """True for `python3 [-flags] - [args] <<'EOF'` whose source starts no program: its strings are text, not commands.
 
     Its output must go nowhere but the terminal: inside a group, a loop or a substitution, or with a redirect, another
-    command can still run the text. So can a later command that runs a script file."""
+    command can still run the text. So can a later command, unless it only reads or formats files."""
     try:
         tokens = _strip_prefix(_tokens(segment))
         before = _tokens(prefix)
@@ -97,7 +104,7 @@ def _python_text_edit(prefix, segment, body, rest):
         if not tokens or not re.fullmatch(r"python(?:3(?:\.\d+)?)?", Path(tokens[0]).name) or any(_operator(t) for t in tokens):
             return False
         flags = tokens[1 : tokens.index("-")] if "-" in tokens[1:] else tokens[1:]
-        if not all(re.fullmatch(r"-[BEIPqsSu]+", flag) for flag in flags) or _runs_a_script(rest):
+        if not all(re.fullmatch(r"-[BEIPqsSu]+", flag) for flag in flags) or not _only_file_commands(rest):
             return False
     except ValueError:
         return False  # an open quote: the reader sits inside a string that the shell still evaluates
@@ -304,7 +311,7 @@ def _scheduled_after_cd(command, cwd):
     Only && qualifies: after `;` the tests would still run, in the wrong folder, when cd fails."""
     try:
         tokens = _tokens(command)
-        if tokens[2:3] != ["&&"] or tokens[1].startswith("-") or any(c in tokens[1] for c in "*?[{"):
+        if tokens[2:3] != ["&&"] or tokens[1].startswith(("-", "+")) or any(c in tokens[1] for c in "*?[{"):
             return False
         return _cd_target(tokens[:2], cwd) is not None and _wrapped(tokens[3:], command)
     except (ValueError, RuntimeError, OSError):
