@@ -46,5 +46,7 @@ old one.
 
 Say it in time: what happens at 0.0, 0.2, 0.6 seconds, and what the player can still do meanwhile. Seconds you did not
 measure on a reference's video are proposals; mark them so. Show what a tap in the middle does, a pause, and the fastest
-speed. Record it from the running game on a hand-driven clock, about 30 frames a second. Offer the reduced-motion
+speed. Record it from the running game on a hand-driven clock, 30 frames a second, 60 for
+anything shorter than half a second. Change its strength with what happened: a small merge and the last one must not move
+alike. Offer the reduced-motion
 version in the same draft.

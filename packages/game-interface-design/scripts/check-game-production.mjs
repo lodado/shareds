@@ -99,6 +99,16 @@ check('a rule no cell shows is an error that names the rule', () => {
   assert.match(errors[0].message, /R-99/)
 })
 
+check('a rule no screen can show says why, and an empty reason does not count', () => {
+  const plan = example()
+  const hidden = { id: 'R-99', rule: 'A saved run gets it on its next night.', source: 'proposal' }
+  plan.policies.push(hidden)
+  hidden.unseen = 'Loading a run looks the same.'
+  assert.deepEqual(checkFlow(plan, HOME), [])
+  hidden.unseen = ' '
+  assert.deepEqual(codes(checkFlow(plan, HOME)), ['rule_not_shown'])
+})
+
 check('a rule cited only by a capture no flow visits counts as not shown', () => {
   const plan = example()
   const last = plan.flows[0].steps.pop()
@@ -149,6 +159,9 @@ check('a draft with no blocked, lost or failed cell is an error', () => {
   for (const flow of plan.flows) flow.kind = 'main'
   for (const capture of captures(plan)) capture.state = 'default'
   assert.deepEqual(codes(checkFlow(plan, HOME)), ['no_failure_cell'])
+  plan.nothingRefused = 'Only how a merge feels changes.'
+  assert.deepEqual(checkFlow(plan, HOME), [])
+  delete plan.nothingRefused
   plan.flows.at(-1).kind = 'error'
   assert.deepEqual(codes(checkFlow(plan, HOME)), ['no_failure_cell'], 'a row called an error still needs a red cell')
 })
@@ -290,6 +303,33 @@ check('a portrait still is 390 wide on the board and a landscape one 844', () =>
   assert.match(html, /<img src="shots\/S2-default\.png"[^>]*width: 844px; height: 390px/)
 })
 
+check('a cropped cell shows only that part, no smaller than a phone is wide', () => {
+  const plan = example()
+  const [wide] = plan.screens[1].captures
+  Object.assign(wide, { width: 960, height: 760, crop: { x: 50, y: 0, w: 50, h: 50 } })
+  const loose = renderBoard(plan).html
+  // half of the 844 px a landscape screen gets, moved left by the half that is cut
+  assert.match(loose, /width: 422px; height: 334px; overflow: hidden/)
+  assert.match(loose, /<img src="shots\/S2-default\.png"[^>]*left: -422px; top: 0px; width: 844px/)
+  const packed = renderBoard(plan, { sheet: 'media/sheet.jpg' })
+  const tile = packed.sheet.tiles.find(({ image }) => image === wide.image)
+  const scale = 422 / 480
+  assert.ok(packed.html.includes(`left: ${-(tile.x + 480) * scale}px`))
+  wide.crop = { x: 0, y: 0, w: 20, h: 20 }
+  assert.match(renderBoard(plan).html, /width: 390px; height: 309px; overflow: hidden/)
+})
+
+check('a crop outside the picture, or on a video, is an error', () => {
+  for (const crop of [{ x: 60, y: 0, w: 50, h: 50 }, { x: 0, y: 0, w: 0, h: 50 }, { x: 0, y: 0, w: 50 }, 'top']) {
+    const plan = example()
+    plan.screens[0].captures[0].crop = crop
+    assert.deepEqual(codes(checkFlow(plan, HOME)), ['bad_crop'], JSON.stringify(crop))
+  }
+  const plan = example()
+  Object.assign(plan.screens[0].captures[0], { crop: { x: 0, y: 0, w: 50, h: 50 }, video: 'shots/S1-default.png' })
+  assert.deepEqual(codes(checkFlow(plan, HOME)), ['bad_crop'])
+})
+
 check('portrait and landscape stills share a sheet no larger than the pictures need', () => {
   const plan = example()
   const wide = plan.screens[1].captures[0]
@@ -340,6 +380,16 @@ check('pictures kept by the host are linked by the address it gave them, and a m
   assert.doesNotMatch(html, /(?:src|poster)="media\//)
   delete urls['media/rescue-shots-start.mp4']
   assert.throws(() => renderBoard(plan, { sheet: 'media/rescue.jpg', urls }), /rescue-shots-start\.mp4/)
+})
+
+check('the plain page starts its videos by itself and folds a long row into the window', () => {
+  const plan = example()
+  assert.doesNotMatch(renderBoard(plan).html, /<script/)
+  plan.screens[0].captures[0].video = 'shots/start.mp4'
+  const { html } = renderBoard(plan)
+  assert.match(html, /<script>[^<]*video\.muted = true; video\.play\(\)/)
+  assert.match(html, /flex-wrap: wrap; align-items: flex-start/)
+  assert.doesNotMatch(renderBoard(plan, { page: 'rescue' }).html, /flex-wrap: wrap; align-items: flex-start/)
 })
 
 check('the canvas board carries its size and the plain page has no canvas markup', () => {
@@ -492,6 +542,15 @@ check('wrong arguments and unreadable files end with a message, never a stack tr
 check('a plan without rules says what was not checked, and a board too large for a canvas is named', () => {
   const { plan, save, draw } = workFolder()
   assert.doesNotMatch(draw('board.html').stdout, /note:/)
+  plan.nothingRefused = 'Only the feel changes.'
+  plan.policies[0].unseen = 'It cannot be seen.'
+  save()
+  assert.match(draw('board.html').stdout, /note: nothing is refused: Only the feel changes\.\n/)
+  assert.match(draw('board.html').stdout, /note: R-01 is on no screen: It cannot be seen\.\n/)
+  assert.match(draw('board.html').stdout, /2 rows, 7 cells, /)
+  plan.screens[0].captures[0].before = plan.screens[0].captures[0].image
+  save()
+  assert.match(draw('board.html').stdout, /2 rows, 7 cells and 1 of today, /)
   plan.policies = []
   for (const capture of captures(plan)) for (const item of capture.items) item.refs = []
   save()

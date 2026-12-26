@@ -67,6 +67,7 @@ function rowOf({ flow, steps }, lang) {
       image: capture.image,
       video: capture.video,
       bad: capture.state === 'error',
+      crop: capture.crop,
       width,
       height,
     }
@@ -76,6 +77,7 @@ function rowOf({ flow, steps }, lang) {
       line: capture.beforeNote ?? '',
       image: capture.before,
       bad: false,
+      crop: capture.crop,
       width,
       height,
     }
@@ -115,7 +117,21 @@ function insideFolder(dir, file) {
 
 const numbersIn = (text) => [...String(text ?? '').matchAll(NUMBER)].map(([token]) => Number(token.replaceAll(',', '')))
 
+function cropFits({ x, y, w, h }) {
+  const inside = (from, size) => Number.isFinite(from + size) && from >= 0 && size > 0 && from + size <= 100
+  return inside(x, w) && inside(y, h)
+}
+
+function checkCrop({ crop, video }, where, report) {
+  if (crop === undefined) return
+  const wrong = 'crop needs x, y, w and h as percentages inside the picture'
+  const moving = 'a video is not cropped; record the part you want to show'
+  if (video !== undefined || crop === null || !cropFits(crop))
+    report('bad_crop', `${where}: ${video === undefined ? wrong : moving}.`)
+}
+
 function checkPicture(capture, dir, where, report) {
+  checkCrop(capture, where, report)
   for (const image of [capture.image, capture.before].filter((file) => file !== undefined)) {
     const file = isText(image) ? insideFolder(dir, image) : null
     if (!file) {
@@ -180,13 +196,13 @@ export function checkFlow(plan, dir) {
   for (const capture of new Set(shown.map((entry) => entry.capture))) checkPicture(capture, dir, capture.id, report)
   const cited = new Set(shown.flatMap((entry) => list(entry.capture.items).flatMap((item) => list(item.refs))))
   for (const policy of rules) {
-    if (!cited.has(policy.id))
+    if (!cited.has(policy.id) && !isText(policy.unseen))
       report(
         'rule_not_shown',
-        `${policy.id}: no cell shows this rule. Add a cell, or cite it from the item that shows it: ${policy.rule}`,
+        `${policy.id}: no cell shows this rule. Add a cell, cite it from the item that shows it, or say in "unseen" why no screen can: ${policy.rule}`,
       )
   }
-  if (rules.length > 0 && !shown.some((entry) => entry.capture.state === 'error'))
+  if (rules.length > 0 && !isText(plan.nothingRefused) && !shown.some((entry) => entry.capture.state === 'error'))
     report(
       'no_failure_cell',
       'No cell shows a cost refused, a block, a loss or a failure. Show one, with the state `error` on its capture.',
@@ -196,8 +212,16 @@ export function checkFlow(plan, dir) {
 
 // ---------- drawing the board
 
-const frameWidth = (cell) => (cell.height >= cell.width ? PAGE.portrait : PAGE.landscape)
-const frameHeight = (cell) => Math.round((cell.height * frameWidth(cell)) / cell.width)
+const WHOLE = { x: 0, y: 0, w: 100, h: 100 }
+
+/** The size a cell gets on the board and how much its picture is scaled. A crop keeps the scale of the whole screen, and
+ * grows only when that would leave it narrower than a phone. */
+function frameOf({ width, height, crop = WHOLE }) {
+  const whole = height >= width ? PAGE.portrait : PAGE.landscape
+  const shown = crop === WHOLE ? whole : Math.max(PAGE.portrait, Math.round((whole * crop.w) / 100))
+  const scale = shown / ((width * crop.w) / 100)
+  return { width: shown, height: Math.round(((height * crop.h) / 100) * scale), scale }
+}
 
 /** Where each distinct still goes on one picture: shelves of like heights, close to a square so no side grows past what
  * browsers decode. The size is exactly the outermost tile's edge, which is where ffmpeg ends the picture. */
@@ -246,27 +270,30 @@ function copiesOf(rows, sheet) {
 }
 
 function picture(cell, { sheet, sheetPath, source }) {
-  const [width, height] = [frameWidth(cell), frameHeight(cell)]
+  const { width, height, scale } = frameOf(cell)
+  const block = `display: block; width: ${width}px; height: ${height}px`
   if (cell.video) {
     return `<video src="${escapeHtml(source(cell.video))}" poster="${escapeHtml(
       source(cell.image),
-    )}" aria-label="${escapeHtml(
-      cell.name,
-    )}" muted loop playsinline controls style="display: block; width: ${width}px; height: ${height}px"></video>`
+    )}" aria-label="${escapeHtml(cell.name)}" muted loop playsinline controls style="${block}"></video>`
   }
-  if (!sheet)
-    return `<img src="${escapeHtml(source(cell.image))}" alt="${escapeHtml(
-      cell.name,
-    )}" style="display: block; width: ${width}px; height: ${height}px">`
-  const tile = sheet.tiles.find((entry) => entry.image === cell.image)
-  const scale = width / cell.width
-  return `<img src="${escapeHtml(sheetPath)}" alt="${escapeHtml(cell.name)}" style="position: absolute; left: ${
-    -tile.x * scale
-  }px; top: ${-tile.y * scale}px; width: ${sheet.width * scale}px; height: ${sheet.height * scale}px; max-width: none">`
+  const alt = escapeHtml(cell.name)
+  if (!sheet && !cell.crop) return `<img src="${escapeHtml(source(cell.image))}" alt="${alt}" style="${block}">`
+  const tile = sheet?.tiles.find((entry) => entry.image === cell.image) ?? { x: 0, y: 0 }
+  const whole = sheet ?? cell
+  const { x, y } = cell.crop ?? WHOLE
+  // Adding 0 keeps a picture that does not move from being written as -0.
+  const left = -(tile.x + (cell.width * x) / 100) * scale + 0
+  const top = -(tile.y + (cell.height * y) / 100) * scale + 0
+  return `<img src="${escapeHtml(
+    sheet ? sheetPath : source(cell.image),
+  )}" alt="${alt}" style="position: absolute; left: ${left}px; top: ${top}px; width: ${
+    whole.width * scale
+  }px; height: ${whole.height * scale}px; max-width: none">`
 }
 
 function cellHtml(cell, options) {
-  const [width, height] = [frameWidth(cell), frameHeight(cell)]
+  const { width, height } = frameOf(cell)
   const chip = cell.bad ? 'background: #4a1f1c; color: #ffb4a8' : 'background: #27323b; color: #e6eaec'
   return `<div style="width: ${width}px; flex: none; display: flex; flex-direction: column; gap: 16px">
 <div style="position: relative; width: ${width}px; height: ${height}px; overflow: hidden; border-radius: 12px; outline: 1px solid #3a464f">${picture(
@@ -294,7 +321,7 @@ function rowHtml(row, options) {
 <div style="display: flex; flex-direction: column; gap: 6px"><h2 style="margin: 0; font-size: 28px; line-height: 1.2">${escapeHtml(
     row.title,
   )}</h2>${paragraph(row.goal, 18)}</div>
-<div style="display: flex; gap: ${PAGE.gap}px; align-items: flex-start">
+<div style="display: flex; gap: ${PAGE.gap}px; ${options.fold}align-items: flex-start">
 ${row.cells.map((cell) => cellHtml(cell, options)).join('\n')}
 </div>
 </section>`
@@ -306,24 +333,24 @@ const linesOf = (text, size, width) =>
     [...String(text ?? '')].reduce((sum, glyph) => sum + (glyph.codePointAt(0) > 0x2e80 ? size : size * 0.55), 0) /
       width,
   )
-const cellHeight = (cell) =>
-  frameHeight(cell) +
-  16 +
-  32 * linesOf(`${cell.when}   ${cell.name}`, 20, frameWidth(cell)) +
-  16 +
-  28 * linesOf(cell.line, 18, frameWidth(cell))
+function cellHeight(cell) {
+  const { width, height } = frameOf(cell)
+  const [title, words] = [linesOf(`${cell.when}   ${cell.name}`, 20, width), linesOf(cell.line, 18, width)]
+  return height + 16 + 32 * title + 16 + 28 * words
+}
 const rowHeight = (row) =>
   30 + 34 + (isText(row.goal) ? 33 : 0) + 24 + Math.max(0, ...row.cells.map((cell) => cellHeight(cell)))
 const rowWidth = (row) =>
-  row.cells.reduce((sum, cell) => sum + frameWidth(cell), 0) + PAGE.gap * Math.max(0, row.cells.length - 1)
+  row.cells.reduce((sum, cell) => sum + frameOf(cell).width, 0) + PAGE.gap * Math.max(0, row.cells.length - 1)
 
-// The canvas refuses play() while the board is still being put on screen, so it is asked again as the videos arrive.
+// A canvas refuses play() while the board is still being put on screen, so it is asked again as the videos arrive.
+const START_VIDEOS = `const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const start = () => { for (const video of document.querySelectorAll('video:not([data-started])')) { if (calm.matches) return; video.muted = true; video.play().then(() => { video.dataset.started = '' }, () => {}) } }
+for (const event of ['loadeddata', 'canplay']) document.addEventListener(event, start, true)
+for (const wait of [0, 500, 1500, 4000]) setTimeout(start, wait)`
 const CANVAS_SCRIPT = `class Component extends DCLogic {
 componentDidMount() {
-  const calm = matchMedia('(prefers-reduced-motion: reduce)')
-  const start = () => { for (const video of document.querySelectorAll('video:not([data-started])')) { if (calm.matches) return; video.muted = true; video.play().then(() => { video.dataset.started = '' }, () => {}) } }
-  for (const event of ['loadeddata', 'canplay']) document.addEventListener(event, start, true)
-  for (const wait of [0, 500, 1500, 4000]) setTimeout(start, wait)
+${START_VIDEOS}
 }
 renderVals() { return {} }
 }`
@@ -352,11 +379,12 @@ export function renderBoard(plan, { page, height, sheet: sheetFile, urls, link =
   const files = [...(sheet ? [sheetFile] : []), ...copies.keys()]
   const width = 2 * PAGE.padding + Math.max(PAGE.portrait, ...rows.map((row) => rowWidth(row)))
   const boardHeight = height ?? 2 * PAGE.padding + 90 + rows.reduce((sum, row) => sum + 32 + rowHeight(row), 0)
+  const fold = canvas ? '' : 'flex-wrap: wrap; '
   const head = `<div style="display: flex; flex-direction: column; gap: 10px"><h1 style="margin: 0; font-size: 34px; line-height: 1.2">${escapeHtml(
     plan.title,
   )}</h1>${paragraph(plan.summary, 20)}</div>`
-  const body = [head, ...rows.map((row) => rowHtml(row, { sheet, sheetPath, source }))].join('\n')
-  const size = canvas ? `width: ${width}px; height: ${boardHeight}px` : `width: ${width}px`
+  const body = [head, ...rows.map((row) => rowHtml(row, { sheet, sheetPath, source, fold }))].join('\n')
+  const size = canvas ? `width: ${width}px; height: ${boardHeight}px` : `max-width: ${width}px`
   const board = `<div style="${size}; box-sizing: border-box; padding: ${PAGE.padding}px; background: #0f1419; color: #ffffff; font-family: ${FONT}; display: flex; flex-direction: column; gap: 32px">\n${body}\n</div>`
   const lang = plan.lang === 'ko' ? 'ko' : 'en'
   const made = escapeHtml(JSON.stringify({ page: page ?? null, files }))
@@ -364,9 +392,10 @@ export function renderBoard(plan, { page, height, sheet: sheetFile, urls, link =
     plan.title,
   )}</title>`
   const style = '<style>body{margin:0;background:#0f1419;word-break:keep-all}</style>'
+  const moving = rows.some((row) => row.cells.some((cell) => cell.video)) ? `<script>${START_VIDEOS}</script>\n` : ''
   const html = canvas
     ? `${top}\n<script src="./support.js"></script>\n</head>\n<body>\n<x-dc>\n<helmet>\n${style}\n</helmet>\n${board}\n</x-dc>\n<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":${width},"height":${boardHeight}}}'>\n${CANVAS_SCRIPT}\n</script>\n</body>\n</html>\n`
-    : `${top}\n${style}\n</head>\n<body>\n${board}\n</body>\n</html>\n`
+    : `${top}\n${style}\n</head>\n<body>\n${board}\n${moving}</body>\n</html>\n`
   return { html, width, height: boardHeight, sheet, copies, files }
 }
 
@@ -464,8 +493,11 @@ function writeBoard(plan, dir, { out, height, sheet, page, urls }) {
 function remarks(plan, board, page) {
   const unruled = 'no rules in the plan, so numbers, refusals and whether every rule is shown were not checked'
   const large = `a canvas may cut a board over ${LARGEST_FRAME} px: split the longest row or make two boards`
+  const unseen = list(plan.policies).filter((policy) => isText(policy.unseen))
   return [
     ...(list(plan.policies).length === 0 ? [unruled] : []),
+    ...(isText(plan.nothingRefused) ? [`nothing is refused: ${plan.nothingRefused}`] : []),
+    ...unseen.map((policy) => `${policy.id} is on no screen: ${policy.unseen}`),
     ...(page !== undefined && Math.max(board.width, board.height) > LARGEST_FRAME ? [large] : []),
   ]
 }
@@ -485,8 +517,10 @@ function main(argv) {
   }
   const board = writeBoard(plan, dir, options)
   const rows = boardRows(plan)
-  const cells = rows.reduce((sum, row) => sum + row.cells.length, 0)
-  console.log(`${options.out}: ${rows.length} rows, ${cells} cells, ${board.width}x${board.height}`)
+  const cells = plan.flows.reduce((sum, flow) => sum + flow.steps.length, 0)
+  const today = rows.reduce((sum, row) => sum + row.cells.length, 0) - cells
+  const before = today > 0 ? ` and ${today} of today` : ''
+  console.log(`${options.out}: ${rows.length} rows, ${cells} cells${before}, ${board.width}x${board.height}`)
   for (const remark of remarks(plan, board, options.page)) console.log(`note: ${remark}`)
   return 0
 }

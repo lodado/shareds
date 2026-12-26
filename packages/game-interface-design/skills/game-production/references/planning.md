@@ -4,7 +4,11 @@
 
 Search the game's code and text files for the feature before anything else. Half of a request often exists: for some
 players, on some builds, or behind a button nobody finds. Write down who has it today and under which rule, and open the
-reply with that. A rule that stays as it is still gets an entry, marked "today's rule" with the file it is in.
+reply with that, right under the link. A rule that stays as it is still gets an entry, marked "today's rule" with the
+file it is in.
+
+Test what the request claims. Say what is true and what is not, with the count: "17 of 40 cautious runs end inside a
+minute; only 2 of 40 when the player keeps moving". Look also for what was tried and turned down before.
 
 ## From a reference to a rule
 
@@ -14,7 +18,8 @@ reply with that. A rule that stays as it is still gets an entry, marked "today's
 3. Say what problem it solves there, and whether this game has that problem. Drop it when it does not.
 4. Turn it into this game's units: its turns, its currency, its screen. Keep the shape, set your own numbers.
 
-When a wiki refuses automated readers, use patch notes, a guide or another wiki, and name the page you really read.
+When a wiki refuses automated readers, use patch notes, a guide or another wiki, and name the page you really read. When
+nothing can be opened, say the plan rests on this game alone.
 Several references mixed beat one copied. Do not carry over names, art or wording.
 
 ## Rules
@@ -29,6 +34,10 @@ Each rule becomes one entry in the plan file's `policies`, so the draft can be c
   owner has to choose. `screen-plan` keeps proposals out of `policies`; for a game draft this file wins, because a rule
   outside `policies` is checked by nothing.
 
+- **A rule no screen can show** (what happens to a saved run, which languages get it) gets `"unseen": "<why>"` in place of
+  a cell. When nothing can be refused or lost, as with a change of feel, the plan says so in `"nothingRefused": "<why>"`.
+  The board command repeats both, so the owner can be told.
+
 Ask these of every rule. A "not decided" goes to `decisions` as `open`, with what you propose.
 
 | Question                 | Example of an answer                                                           |
@@ -38,6 +47,7 @@ Ask these of every rule. A "not decided" goes to `decisions` as `open`, with wha
 | What can be lost?        | In a storm the boat is lost 1 time in 10                                       |
 | How is it undone?        | The boat is called back at once; the oil is not                                |
 | How long does it last?   | 2 nights; the lamp's row says so                                               |
+| Can it be farmed?        | A cave refills after a death, so what was found there is not kept              |
 | What about a saved run?  | A game in progress gets it on its next night                                   |
 | Who does not get it?     | The first chapter stays as it is, stated once                                  |
 | Which builds differ?     | The web build has no ads; players under 14 cannot use them; offline it is free |
@@ -63,5 +73,13 @@ measure on, so the plan can carry the result.
 4. **Enough of them.** At least 20 saves and 2 seeds per point. Report the wins, the count and the fights that flipped,
    not only the rate.
 5. **Against a target** written in the plan: "within 10 points of the baseline at each stage". Say which stages miss it.
+
+**A game without saves** starts every run fresh, so the pair is the same seed with the change off and on. Use several
+bots, and let one play like the person in the complaint: a bot that never stops moving shows no trouble for beginners.
+
+**Measure what was complained about.** "Dies too early" is the time of death and what dealt the damage, not the win rate.
+For something new, where "off" is always zero, measure whether a player can use it: how often the lost pack is reached.
+
+The target goes in the reply and the plan's `summary`; it is not a rule and needs no cell.
 
 Say what the measurement leaves out: a bot's play is not a person's.

@@ -16,6 +16,8 @@ Keep links, paths and decisions here and out of this skill.
 | Decisions | What the owner decided, with the date. What you chose for them, marked as such                                           |
 | Left open | What waits for the owner or for a device                                                                                 |
 
+Before the first approval the profile is a draft in the work folder; it goes into the repository with the build.
+
 Write a line when a session would otherwise ask or guess again. Remove one when it stops being true. Move working
 scripts out of temporary folders and into the repository: a tool that exists on one machine is lost with it.
 

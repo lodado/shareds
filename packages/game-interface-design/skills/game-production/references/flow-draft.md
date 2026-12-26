@@ -11,10 +11,12 @@ screen, in the same reply.
   of two to four words, and one or two sentences with the rule's numbers.
 - **At least one refusal or loss**, marked red. Show the price before the act and what is spent after it.
 - **What does not change** is one line at the top, never a cell.
-- Most features need 2 to 4 rows and 10 to 25 cells. Fewer than 6 usually means the turn after and the refusal are
-  missing. More than 25 means it is two features.
-- A change of art adds the current picture before the new one (`before`). A change that is about movement or sound uses
-  a short video in that cell (`video`).
+- A feature with several parts needs 2 to 4 rows and 10 to 25 cells, a small change 6 to 10. The first row carries the
+  decision. Do not add a cell that shows nothing new: another screen size, the same picture with other words.
+- A change to something that exists, a rule as much as a picture, shows today beside the new (`before`). This is often
+  the clearest cell on the board. The board writes "Now" above it.
+- A change that is about movement or sound uses a short video in that cell (`video`). Twelve videos of nearly the same
+  screen tell less than a copy to play: give the copy, and keep the board to today, the ideas and the odd cases.
 
 ## Rows first
 
@@ -45,18 +47,22 @@ Draw with the game, not beside it.
 
 3. **Use the game's own parts**: its rows, buttons, sheets, icons, fonts, text files. A new part is a finding for the
    plan, not a quiet addition.
-4. **Set each scene from a saved run**: load the save, set the few values the scene is about, open the screen. Fix the
-   random seed and drive the clock by hand so a second run gives the same picture. Do not type numbers into the page
-   that the rules would not produce.
-5. **Capture** at the size the profile names (390x844 at 2x unless it says otherwise). Capture 320 wide and landscape
-   too, and measure overflow there; they go on the board only when they differ.
-6. **Open every picture.** Look for cut text, an empty list, a loading notice, a coach mark left on, a value that
+4. **Set each scene from a saved run**: load the save, set the few values the scene is about, open the screen. No saves?
+   Let a script play the copy and save where it stops. In an action game a scene is a moment: a seed, a bot that steers,
+   and the second or the event to stop at. Do not type numbers into the page that the rules would not produce.
+5. **Hold chance and time still** so a second run gives the same picture: seed `Math.random`, and stop the clock the game
+   reads. Playwright's `clock.install` keeps ticking until `clock.pauseAt`. CSS animations ignore a faked frame clock:
+   pause them and set `currentTime` on each of `document.getAnimations()`.
+6. **Capture** at the size the profile names; without one, 390x844 at 2x for a phone game, the game's own window for a
+   desktop one. Then check the other sizes it supports, 320 wide and landscape on phones, and measure overflow there;
+   they go on the board only when they differ. Try the check once on a page you know is broken.
+7. **Open every picture.** Look for cut text, an empty list, a loading notice, a coach mark left on, a value that
    contradicts the cell before it.
 
 A screen the game does not own (a share sheet, a store, a messenger) is not drawn. Show the game just before and just
 after it, and the thing that was sent.
 
-A game that cannot be built this way (no source, no saves) gets drawn screens, and the page's first line says they are
+A game that cannot be run (no source) gets drawn screens, and the page's first line says they are
 drawn.
 
 ## The plan file
@@ -74,6 +80,7 @@ The draft is a `screen-plan` file. Load that skill for its field list and writin
 | Red                             | The capture's `state` is `error`. A loss counts, not only a refusal                                                         |
 | A rule                          | A policy, cited by `refs` on the item that shows it                                                                         |
 | The current look beside the new | `before` on the capture: a picture of the same size, with `beforeCaption` and `beforeNote` when the new words do not fit it |
+| Part of a screen                | `crop` on the capture, `{ x, y, w, h }` in percent. For a wide screen where only a corner changes, or small text            |
 | Movement or sound               | `video` on the capture; `image` stays as its still. It starts muted: say in `summary` that it has sound                     |
 
 Time passing is an outcome like any other: give the item that ends the turn an alternative with `when: "After 2 nights"`
@@ -81,8 +88,12 @@ that leads to the later capture. When nothing connects two moments, they belong 
 outcomes, the `when` names the other case: "If the next run is lost". `screen-plan` warns `no_error_flow` when the red
 cell sits inside a main row; that warning can stay.
 
+Ideas to choose from are outcomes too: the item that starts the moment gets one alternative per idea, with the idea's name
+as its `when`. A cell that skips a few actions says them in the `when`: "Fight the beast in the cave and win".
+
 Write triggers as the player would say them, since they become the labels: "Tap Send", "보내기를 누르면", "After 2 nights".
-Measure item boxes from the running page with that skill's `snippet`.
+The board does not draw item boxes, so give a capture only the items a step acts on or a rule needs, each with a rough
+box. A `missing_state` warning can stay as well.
 
 ```sh
 node <screen-plan>/scripts/cli.mjs validate plan.json                    # the shape, and that each cell leads to the next
@@ -99,7 +110,8 @@ A change of looks alone has no `policies`. Only names, sentences and pictures ar
 when that note appears for a change that does have rules, they are missing from the file.
 
 It cannot see whether the picture shows what the sentence says. Open the board, read each cell against its picture, then
-pass its height as `--height` for the canvas: `document.body.scrollHeight` of the plain page. It also cannot tell which
+pass its height as `--height` for the canvas: `document.body.scrollHeight` of the plain page in a window as wide as the
+board, since a narrower one folds the rows. It also cannot tell which
 rule a number belongs to, only that some rule has it.
 
 ## After approval, and after the merge

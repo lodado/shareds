@@ -32,13 +32,18 @@ Count how often each fires in a real fight, per second. That number decides how 
 - Measure a recorded fight, not single files: `node <this-skill>/scripts/loudness.mjs fight.wav`. About -18 LUFS (within 2) and a peak under -1 dBFS suits phones; the profile's own target wins.
 - Compare with the build before the change under the same recorded fight. Louder may only mean busier.
 - The script gives one number for a whole file. For one moment, cut it out of both recordings and measure the two cuts.
-  A cut needs at least 0.4 seconds.
+  A cut needs at least 0.4 seconds; repeat a shorter sound once a second and measure that.
+- A game with no music and only short sounds stays far under -18 LUFS however loud it is. There the peak decides, and
+  the sounds are matched to each other. Say so in the report.
 
 ## Let the owner hear it
 
 You cannot judge a sound. Build one page: each moment in a row with the old and the new to play, the same loudness, a
 mark for "change this", and a button that copies the marked names as text. Test that every button plays. Give the link
 and leave the choices on the open list.
+
+Where there was silence there is no old sound: offer two families that differ in kind. When the change only reuses one
+sound the game has, skip the page and say which one plays and when.
 
 ## Keep it from going silent again
 

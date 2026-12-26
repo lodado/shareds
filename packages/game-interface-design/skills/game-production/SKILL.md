@@ -26,7 +26,7 @@ canvas brought up to date. Host and repository rules win over this file, above a
   the skill for the medium: [Sprite Stacking](../sprite-stacking/SKILL.md),
   [Pixel Sprite Animation](../pixel-sprite-animation/SKILL.md), [Pixel Art Diorama](../pixel-art-diorama/SKILL.md) or
   [Voxel Character](../voxel-character/SKILL.md). For a map, a terrain or an interface none of them fits: use the lane's
-  file and the game's own asset scripts.
+  file and the game's own asset scripts. For how a hit, a merge or a jump feels, add an installed game-feel skill.
 - **Something that acts, hits, opens or is won**: [sound effects](references/sound-effects.md), and an installed
   audio-mixing skill.
 - **Songs**: [music](references/music.md), and an installed music-generation skill.
@@ -40,14 +40,16 @@ alone. `screen-plan` is a separate plugin: without it, write the same plan file 
 ## The pass
 
 1. **Research.** Open the references; do not cite one you did not open. A sound request starts with its own lane
-   instead. Write what you take from each as a number or a rule. Look at how the game does the nearest thing today, and
-   measure today from a capture of it, not from the code.
-2. **Plan.** Rules with ids, each with its numbers and its source. Say what stays as it is.
+   instead. Write what you take from each as a number or a rule. Look at how the game does the nearest thing today in a
+   capture before you read its numbers: the cause is often on the screen and not in the rule.
+2. **Plan.** Rules with ids, each with its numbers and its source. Say what stays as it is. When the request undoes
+   something the owner decided before, name that decision and its date and ask; do not reverse it quietly.
 3. **Flow draft.** When a screen changes, draw it in the same turn as the plan, even when the request never says draft:
    rows of real game screens, in the order a player meets them, with the cost, the block, the loss and the way out. A
    plan without its flow is unfinished work, not a question for the owner. When the change makes a new sound, the page
-   to hear it on belongs to the draft.
-4. **One approval.** Give the plan and the draft in one reply, link first, and stop. The repository's code has not
+   to hear it on belongs to the draft. When it is about how something feels, so does a copy the owner can play, and that
+   link goes first.
+4. **One approval.** Give the plan and the draft in one reply, link first (a file to open, when there is no canvas), and stop. The repository's code has not
    changed. An answer that corrects the plan is not an approval: fix both and show them again.
 5. **Build.** Tests first, in the plan's order. Sound goes in with the thing that makes it, in the same change.
 6. **Check.** An independent review where the host asks for one. Then put a capture of the build beside each approved
@@ -62,8 +64,8 @@ alone. `screen-plan` is a separate plugin: without it, write the same plan file 
 | Request                             | What changes                                                                                                                                    |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | A bug, a crash, one line of copy    | No plan, no draft, no approval. Fix it                                                                                                          |
-| Rules only, nothing on screen moves | No draft. The plan still waits for approval                                                                                                     |
-| Filling in missing sounds           | No draft, no approval. Build it and hand over the listening page                                                                                |
+| Rules only, nothing on screen moves | No draft. The plan still waits for approval. A difficulty change is seen: draw it                                                               |
+| Filling in missing sounds           | No draft, no approval. Build it and hand over the listening page. If a screen changes too, it is a draft                                        |
 | New songs                           | No draft. One sample first when the profile holds no direction                                                                                  |
 | Speed or structure, same screens    | No draft. Compare whole screens before and after                                                                                                |
 | The owner says "just the plan"      | No draft, and stop after the plan                                                                                                               |
