@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Game Production'
+  short_description: 'One request on a running game, from numbered rules and a flow of real screens to the merged change'
+  default_prompt: 'Use $game-production to plan this feature for my running game and show its flow in real game screens before building it.'

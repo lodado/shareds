@@ -27,18 +27,23 @@ TARGET_DIR: ./my-game
 
 사용자는 주요 단계마다 **결정 → 확인한 레퍼런스와 관찰 → 이 게임에 적용한 방식 → 대안/트레이드오프 → 검증 결과 또는 미검증 가정**을 받는다. 근거 없는 수치는 제안으로 표시하고, 출처를 못 읽었다면 확인한 것처럼 쓰지 않는다. 기록은 기존 Reference Log나 코드 블루프린트에 유지한다.
 
-## 스킬 여덟 개
+## 스킬 아홉 개
 
-| 스킬                           | 하는 일                                                                                                                                                             |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `game-interface-design`        | 진입점. 요청을 `PLAN_ONLY` · `FIGMA` · `THREEJS_WIREFRAME` · `PIXEL_SPRITE` · `CAT_MOTION` · `PIXEL_DIORAMA` · `SPRITE_STACK` · `VOXEL_CHARACTER` 중 하나로 보낸다. |
-| `reference-driven-game-design` | 핵심 규칙, 초보자/숙련자 판단, 첫 플레이, 실패·재시작, HUD 와이어프레임, 손맛, 수익화 가설, 구현 인계.                                                              |
-| `threejs-game-wireframe`       | 기획을 받아 로컬 Three.js 프로토타입을 만든다. 규칙은 FSD 페이지 슬라이스 안의 헤드리스 ECS가 계산한다.                                                             |
-| `pixel-sprite-animation`       | 기준 프레임 + diff로 도트 스프라이트 애니메이션을 만들고, 타이밍·스미어·타격감 린트와 컨택트 시트로 검사한다.                                                       |
-| `lifelike-cat-motion`          | 실제 고양이 사진·영상을 근거로 몸짓·대기 동작·쓰다듬기·장난감·놀람 반응을 만들고, 행동 기록(trace)을 검사한다.                                                      |
-| `pixel-art-diorama`            | 방향 시트·블록아웃으로 그릴 것을 정하고, three.js 장면을 저해상도·외곽선·팔레트로 도트처럼 그려 드로 콜·스크린숏을 검사한다.                                        |
-| `sprite-stacking`              | 4면도를 슬라이스로 깎아 회전하는 도트 물체를 만든다. 레퍼런스·도면으로 사실감을 잡고, 층이 보이면 방향별 스프라이트로 굽는다. 파츠 조합 포함.                       |
-| `voxel-character`              | 복셀 몸에 그린 머리를 얹은 3D 픽셀 캐릭터. 얼굴·모자·옷 색·도구를 바꿔 끼우는 조립 페이지를 굽고, 가까운 몸이 머리를 가리고 도구가 얼굴을 뚫지 않게 한다.           |
+| 스킬                           | 하는 일                                                                                                                                                                            |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `game-interface-design`        | 진입점. 요청을 `PLAN_ONLY` · `FIGMA` · `THREEJS_WIREFRAME` · `PIXEL_SPRITE` · `CAT_MOTION` · `PIXEL_DIORAMA` · `SPRITE_STACK` · `VOXEL_CHARACTER` · `PRODUCTION` 중 하나로 보낸다. |
+| `reference-driven-game-design` | 핵심 규칙, 초보자/숙련자 판단, 첫 플레이, 실패·재시작, HUD 와이어프레임, 손맛, 수익화 가설, 구현 인계.                                                                             |
+| `threejs-game-wireframe`       | 기획을 받아 로컬 Three.js 프로토타입을 만든다. 규칙은 FSD 페이지 슬라이스 안의 헤드리스 ECS가 계산한다.                                                                            |
+| `pixel-sprite-animation`       | 기준 프레임 + diff로 도트 스프라이트 애니메이션을 만들고, 타이밍·스미어·타격감 린트와 컨택트 시트로 검사한다.                                                                      |
+| `lifelike-cat-motion`          | 실제 고양이 사진·영상을 근거로 몸짓·대기 동작·쓰다듬기·장난감·놀람 반응을 만들고, 행동 기록(trace)을 검사한다.                                                                     |
+| `pixel-art-diorama`            | 방향 시트·블록아웃으로 그릴 것을 정하고, three.js 장면을 저해상도·외곽선·팔레트로 도트처럼 그려 드로 콜·스크린숏을 검사한다.                                                       |
+| `sprite-stacking`              | 4면도를 슬라이스로 깎아 회전하는 도트 물체를 만든다. 레퍼런스·도면으로 사실감을 잡고, 층이 보이면 방향별 스프라이트로 굽는다. 파츠 조합 포함.                                      |
+| `voxel-character`              | 복셀 몸에 그린 머리를 얹은 3D 픽셀 캐릭터. 얼굴·모자·옷 색·도구를 바꿔 끼우는 조립 페이지를 굽고, 가까운 몸이 머리를 가리고 도구가 얼굴을 뚫지 않게 한다.                          |
+| `game-production`              | 이미 돌아가는 게임의 기능·밸런스·화면·소리 요청을 끝까지 맡는다. 규칙과 실제 화면 플로우를 한 번에 내고, 승인 한 번 뒤 구현하고, 머지 뒤 캔버스를 고친다.                          |
+
+`game-production`은 화면이 바뀌면 시안을 달라는 말이 없어도 플랜과 함께 플로우를 낸다. 계획 파일은 `screen-plan` 플러그인의 형식을 그대로 쓰고, `node skills/game-production/scripts/flow-board.mjs <plan.json> <out.html>`이
+플레이어가 만나는 순서대로 실제 화면을 펼친다. 화면에 안 나온 규칙, 규칙에 없는 숫자, 거절이나 손실이 하나도 없는 시안은 그리지 않는다. 그림이 문장과 맞는지는 사람이 본다.
+제품마다 다른 캔버스 주소, 캡처 명령, 결정은 그 게임 저장소의 프로필 파일에 둔다.
 
 `pixel-sprite-animation`의 하네스는 스킬 폴더(`skills/pixel-sprite-animation/`)에서 `node scripts/pixel-sprite.mjs build <spec.json>`으로 돈다.
 사용자가 파일을 주면 `attach`로 스펙에 베이스·프레임·파트로 합치고(팔레트 맞춤, 출처 기록, `.bak` 보관) diff로 이어서 작업한다.
@@ -78,6 +83,13 @@ PLAN_SOURCE: ./design/game-design.md
 TARGET_DIR: ./stack-proto
 PROTOTYPE_LEVEL: PLAYABLE_GREYBOX
 REVIEW_WAIT: false
+```
+
+돌아가는 게임에 기능 더하기:
+
+```text
+$game-production
+스테이지 사이에 상점을 넣고 싶어. 물건 세 개 중 하나를 사고, 돈이 모자라면 못 사게.
 ```
 
 구현 요청이면 기획 인터뷰를 처음부터 반복하지 않는다. 비어 있는 부분만 기본값으로 채우고 설계서(`wireframe-blueprint.md`)에 표시한다.
@@ -180,5 +192,10 @@ game-interface-design/
       SKILL.md
       references/                           머리 시트 프롬프트·가져오기, 몸·동작·깊이·충돌
       scripts/                              heads.py(레이아웃·가져오기), bake.py(조립 페이지), check.py, vchar/(리그·렌더 엔진), example/character.json
+    game-production/
+      SKILL.md
+      references/                           기획, 플로우 시안, 그림, 효과음, 음악, 캔버스, 프로필
+      scripts/                              flow-board.mjs(플로우 보드), canvas-merge.mjs·canvas-changed.mjs(함께 쓰는 캔버스), loudness.mjs
+      examples/lighthouse/                  가상의 등대 게임 계획 파일과 화면
   scripts/                                  검사기, 스캐폴드, 테스트
 ```

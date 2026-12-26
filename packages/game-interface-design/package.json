@@ -1,12 +1,12 @@
 {
   "name": "@lodado/game-interface-design-plugin",
-  "version": "0.12.6",
+  "version": "0.13.0",
   "private": true,
-  "description": "Mobile-web game planning, player flows, HUDs, game feel, optional Figma UI, FSD/ECS Three.js greybox prototypes, lint-gated pixel sprite animation, lifelike cat behavior with a trace check, and three.js pixel-art dioramas with a draw-call budget, rotatable sprite-stacked pixel objects with baked direction sheets, and rigged voxel characters with painted heads and swappable parts.",
+  "description": "Mobile-web game planning, player flows, HUDs, game feel, optional Figma UI, FSD/ECS Three.js greybox prototypes, lint-gated pixel sprite animation, lifelike cat behavior with a trace check, and three.js pixel-art dioramas with a draw-call budget, rotatable sprite-stacked pixel objects with baked direction sheets, rigged voxel characters with painted heads and swappable parts, and a production loop for games that already run: plan, flow draft of real screens, sound, music and canvas.",
   "license": "MIT",
   "scripts": {
-    "lint": "eslint scripts skills/pixel-sprite-animation/scripts skills/lifelike-cat-motion/scripts",
-    "test": "node --test scripts/*.test.mjs",
+    "lint": "eslint scripts skills/pixel-sprite-animation/scripts skills/lifelike-cat-motion/scripts skills/game-production/scripts",
+    "test": "node --test scripts/*.test.mjs && node scripts/check-game-production.mjs",
     "check": "node scripts/check-contract.mjs",
     "validate:example": "node scripts/validate-design.mjs skills/reference-driven-game-design/examples/merge-garden/delivery.json",
     "pack:zip": "mkdir -p dist && git -C \"$(git rev-parse --show-toplevel)\" archive --format=zip --prefix=game-interface-design/ -o \"$PWD/dist/game-interface-design-$npm_package_version.zip\" HEAD:packages/game-interface-design"

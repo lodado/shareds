@@ -57,6 +57,10 @@
 | [`threejs-game-wireframe`](packages/game-interface-design/skills/threejs-game-wireframe/SKILL.md)                       | 기획을 받아 FSD·헤드리스 ECS 구조의 Three.js 프로토타입을 만들고 검증해요.                       |
 | [`pixel-sprite-animation`](packages/game-interface-design/skills/pixel-sprite-animation/SKILL.md)                       | 기준 프레임과 diff로 도트 애니메이션을 만들고 타이밍·타격감 린트로 검사해요.                     |
 | [`lifelike-cat-motion`](packages/game-interface-design/skills/lifelike-cat-motion/SKILL.md)                             | 실제 고양이 사진·영상을 근거로 고양이 몸짓과 쓰다듬기·장난감 반응을 만들고 행동 기록을 검사해요. |
+| [`pixel-art-diorama`](packages/game-interface-design/skills/pixel-art-diorama/SKILL.md)                                 | three.js 장면을 도트 그림처럼 보이는 디오라마로 그려요.                                          |
+| [`sprite-stacking`](packages/game-interface-design/skills/sprite-stacking/SKILL.md)                                     | 돌아가는 도트 물체를 층으로 쌓거나 방향별 그림으로 구워요.                                       |
+| [`voxel-character`](packages/game-interface-design/skills/voxel-character/SKILL.md)                                     | 얼굴과 옷을 갈아 끼우는 3D 픽셀 캐릭터를 만들어요.                                               |
+| [`game-production`](packages/game-interface-design/skills/game-production/SKILL.md)                                     | 돌아가는 게임의 기능·그림·소리·밸런스 변경을 실제 화면 플로우로 먼저 보여 주고 승인 뒤 만들어요. |
 | [`ux-flow-diagram`](packages/ux-flow-diagram/skills/ux-flow-diagram/SKILL.md)                                           | 명시적으로 호출하면 Figma·코드·요구사항에서 근거 있는 사용자 흐름도를 추출해요.                  |
 | [`app-research`](packages/app-research/skills/app-research/SKILL.md)                                                    | 명시적으로 호출하면 앱을 게이트로 탐색해 화면·기능·정책을 근거와 함께 정리해요.                  |
 | [`agent-graph-engineering`](packages/agent-graph-engineering/skills/agent-graph-engineering/SKILL.md)                   | 여러 에이전트와 도구의 분기·병렬 작업·재시도를 그래프로 설계하고 실행해요.                       |

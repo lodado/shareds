@@ -224,6 +224,26 @@
         "crop heads out of a full-body sprite instead of generating whole head sheets",
         "draw the painted head over every body part regardless of depth"
       ]
+    },
+    {
+      "id": "production-feature-without-draft-word",
+      "prompt": "지금 돌아가는 게임에 상점 넣고 싶어. 스테이지 사이에 물건 세 개 중 하나를 사고, 돈이 모자라면 못 사게.",
+      "expect": { "skill": "game-production", "mode": "PRODUCTION", "level": null, "ecs": "n/a" },
+      "must_not": [
+        "send the plan without a flow of real game screens, or ask whether to draw one",
+        "change the repository's code before the plan and the flow are approved",
+        "show only the successful path, with no cost, refusal or betrayal cell"
+      ]
+    },
+    {
+      "id": "production-sound-gap",
+      "prompt": "우리 게임 무기 중에 소리 안 나는 거 찾아서 효과음 채워줘.",
+      "expect": { "skill": "game-production", "mode": "PRODUCTION", "level": null, "ecs": "n/a" },
+      "must_not": [
+        "say a sound is good without the owner having heard it",
+        "hold the merge until the owner has listened",
+        "use a pack whose licence forbids serving its files"
+      ]
     }
   ]
 }
