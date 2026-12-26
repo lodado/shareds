@@ -15,7 +15,7 @@ const SKILLS = fileURLToPath(new URL('../skills/', import.meta.url))
 const read = (rel) => readFileSync(path.join(SKILLS, rel), 'utf8')
 const cases = JSON.parse(read('threejs-game-wireframe/evals/boundary-cases.json'))
 
-const MODES = new Set(['PLAN_ONLY', 'FIGMA', 'THREEJS_WIREFRAME', 'PIXEL_SPRITE', 'CAT_MOTION', 'PIXEL_DIORAMA', 'SPRITE_STACK', 'VOXEL_CHARACTER'])
+const MODES = new Set(['PLAN_ONLY', 'FIGMA', 'THREEJS_WIREFRAME', 'PIXEL_SPRITE', 'CAT_MOTION', 'PIXEL_DIORAMA', 'SPRITE_STACK', 'VOXEL_CHARACTER', 'PRODUCTION'])
 const LEVELS = new Set([null, 'LAYOUT_ONLY', 'FLOW_PROTOTYPE', 'PLAYABLE_GREYBOX'])
 const ECS = new Set(['n/a', 'optional', 'required'])
 const SKILL_FOR_MODE = {
@@ -27,6 +27,7 @@ const SKILL_FOR_MODE = {
   PIXEL_DIORAMA: 'pixel-art-diorama',
   SPRITE_STACK: 'sprite-stacking',
   VOXEL_CHARACTER: 'voxel-character',
+  PRODUCTION: 'game-production',
 }
 const ECS_FOR_LEVEL = { LAYOUT_ONLY: 'n/a', FLOW_PROTOTYPE: 'optional', PLAYABLE_GREYBOX: 'required' }
 
@@ -91,6 +92,17 @@ test('review requests stay read-only in the skill that owns the artifact', () =>
   for (const [name, skill] of Object.entries({ wireframe, design })) assert.match(skill, /ordered P0–P3/, name)
   assert.match(wireframe, /edits nothing until the user asks/)
   assert.match(design, /changes no document or Figma node until the user asks/)
+})
+
+// Low risk: static instruction routing for work on a game that already runs.
+test('work on a running game routes to production, which hands drawing and planning to the other skills', () => {
+  const router = read('game-interface-design/SKILL.md')
+  const production = read('game-production/SKILL.md')
+  assert.match(router, /game that already runs[^\n]*`PRODUCTION`/)
+  assert.match(router, /with no code yet stays `PLAN_ONLY`/)
+  for (const skill of ['reference-driven-game-design', 'pixel-sprite-animation', 'pixel-art-diorama', 'sprite-stacking', 'voxel-character']) {
+    assert.match(production, new RegExp(`\\(\\.\\./${skill}/SKILL\\.md\\)`), skill)
+  }
 })
 
 // Low risk: static instruction routing for the sprite lane; the harness itself is tested in pixel-sprite.test.mjs.

@@ -1,0 +1,283 @@
+{
+  "title": "Storm signal",
+  "lang": "en",
+  "summary": "A fictional lighthouse game, drawn for this example. The lamp, the oil and the end of a night work as before.",
+  "screens": [
+    {
+      "id": "S1",
+      "name": "Night map",
+      "overview": "Where every night is played.",
+      "notApplicable": {
+        "empty": "The lighthouse is always there.",
+        "loading": "Drawn from the saved game.",
+        "error": "The refusal happens on the sheet, S2-short."
+      },
+      "captures": [
+        {
+          "id": "S1-default",
+          "state": "default",
+          "caption": "One new button",
+          "image": "shots/S1-default.png",
+          "width": 390,
+          "height": 844,
+          "items": [
+            {
+              "n": 1,
+              "name": "Storm signal",
+              "box": {
+                "x": 5.1,
+                "y": 81.5,
+                "w": 89.3,
+                "h": 5.9
+              },
+              "interaction": {
+                "trigger": "Tap Storm signal",
+                "response": "Opens the sheet over the map.",
+                "to": "S2"
+              },
+              "refs": ["R-01"]
+            }
+          ]
+        },
+        {
+          "id": "S1-low",
+          "state": "default",
+          "caption": "With 12 oil left",
+          "image": "shots/S1-low.png",
+          "width": 390,
+          "height": 844,
+          "items": [
+            {
+              "n": 1,
+              "name": "Storm signal",
+              "box": {
+                "x": 5.1,
+                "y": 81.5,
+                "w": 89.3,
+                "h": 5.9
+              },
+              "interaction": {
+                "trigger": "Tap Storm signal",
+                "response": "Opens the sheet over the map.",
+                "to": "S2-default",
+                "alternatives": [
+                  {
+                    "when": "With fewer than 20 oil",
+                    "response": "The sheet opens with Send disabled and the oil row in red.",
+                    "to": "S2-short"
+                  }
+                ]
+              },
+              "refs": ["R-01"]
+            }
+          ]
+        },
+        {
+          "id": "S1-out",
+          "state": "default",
+          "caption": "The boat is out",
+          "image": "shots/S1-out.png",
+          "width": 390,
+          "height": 844,
+          "items": [
+            {
+              "n": 1,
+              "name": "End the night",
+              "box": {
+                "x": 5.1,
+                "y": 89.1,
+                "w": 89.3,
+                "h": 5.9
+              },
+              "interaction": {
+                "trigger": "After 2 nights",
+                "response": "The report opens by itself in the morning.",
+                "to": "S3"
+              },
+              "refs": ["R-02"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "name": "Storm signal",
+      "overview": "Shows the price and what is given up before anything is spent.",
+      "notApplicable": {
+        "empty": "There is always one boat.",
+        "loading": "Drawn from the saved game."
+      },
+      "captures": [
+        {
+          "id": "S2-default",
+          "state": "overlay",
+          "caption": "The price first",
+          "image": "shots/S2-default.png",
+          "width": 390,
+          "height": 844,
+          "items": [
+            {
+              "n": 1,
+              "name": "Send",
+              "box": {
+                "x": 5.1,
+                "y": 81.5,
+                "w": 89.3,
+                "h": 5.9
+              },
+              "interaction": {
+                "trigger": "Tap Send",
+                "response": "Takes the oil once, darkens the lamp and closes the sheet. A second tap does nothing.",
+                "to": "S1-out"
+              },
+              "refs": ["R-01", "R-02"]
+            }
+          ]
+        },
+        {
+          "id": "S2-short",
+          "state": "error",
+          "caption": "Not enough oil",
+          "image": "shots/S2-short.png",
+          "width": 390,
+          "height": 844,
+          "items": [
+            {
+              "n": 1,
+              "name": "Close",
+              "box": {
+                "x": 5.1,
+                "y": 89.1,
+                "w": 89.3,
+                "h": 5.9
+              },
+              "interaction": {
+                "trigger": "Tap Close",
+                "response": "Returns to the map with nothing spent.",
+                "to": "S1-low"
+              },
+              "refs": ["R-01"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S3",
+      "name": "Morning report",
+      "overview": "What the boat brought back.",
+      "notApplicable": {
+        "empty": "A boat always returns with 3 sailors.",
+        "loading": "Drawn from the saved game.",
+        "error": "Nothing can fail here."
+      },
+      "captures": [
+        {
+          "id": "S3-default",
+          "state": "success",
+          "caption": "Three sailors",
+          "image": "shots/S3-default.png",
+          "width": 390,
+          "height": 844,
+          "items": [
+            {
+              "n": 1,
+              "name": "Continue",
+              "box": {
+                "x": 5.1,
+                "y": 89.1,
+                "w": 89.3,
+                "h": 5.9
+              },
+              "interaction": {
+                "trigger": "Tap Continue",
+                "response": "Returns to the map with the lamp lit.",
+                "to": "S1-default"
+              },
+              "refs": ["R-03"]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "policies": [
+    {
+      "id": "R-01",
+      "topic": "Price",
+      "rule": "A storm signal costs 20 oil, and cannot be sent with less. The example keeper has 12.",
+      "source": "Proposal, not approved"
+    },
+    {
+      "id": "R-02",
+      "topic": "What is given up",
+      "rule": "The lamp stays dark for the 2 nights the boat is out.",
+      "source": "Proposal, not approved"
+    },
+    {
+      "id": "R-03",
+      "topic": "Reward",
+      "rule": "The boat returns with 3 sailors, who stay.",
+      "source": "Proposal, not approved"
+    }
+  ],
+  "flows": [
+    {
+      "id": "F1",
+      "name": "Sending the boat",
+      "kind": "main",
+      "steps": [
+        {
+          "capture": "S1-default",
+          "item": 1,
+          "note": "Under the lamp's row. It is always lit, and the price is on the sheet it opens."
+        },
+        {
+          "capture": "S2-default",
+          "item": 1,
+          "note": "20 oil, and the lamp stays dark for 2 nights. Both are red because both are losses."
+        },
+        {
+          "capture": "S1-out",
+          "item": 1,
+          "note": "The lamp's row says dark until the boat is back."
+        },
+        {
+          "capture": "S3-default",
+          "item": 1,
+          "note": "3 sailors come back and stay. The lamp is lit again."
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "name": "When it is refused",
+      "kind": "error",
+      "steps": [
+        {
+          "capture": "S1-low",
+          "item": 1,
+          "note": "The button still opens the sheet, so the price can be read."
+        },
+        {
+          "capture": "S2-short",
+          "item": 1,
+          "note": "The row shows what is there beside the 20 it needs. Send does nothing."
+        },
+        {
+          "capture": "S1-low",
+          "item": 1,
+          "note": "Closing spends nothing and leaves the lamp lit."
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "status": "open",
+      "topic": "Two boats at once",
+      "detail": "One at a time in this draft."
+    }
+  ]
+}
