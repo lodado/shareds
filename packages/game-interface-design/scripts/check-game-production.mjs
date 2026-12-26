@@ -402,6 +402,20 @@ check('the arrow points at today when a cell shows it first, and today is not pr
   assert.deepEqual([row.cells[at].arrow, row.cells[at].presses, row.cells[at + 1].arrow], [true, [], false])
 })
 
+check('a row of ideas to choose from has no arrows and does not list the ideas as presses', () => {
+  const plan = example()
+  const [flow] = plan.flows
+  plan.screens[0].captures[0].items[0].interaction.alternatives = [{ when: 'Flare', response: 'A flare.' }]
+  assert.equal(boardRows(plan)[0].cells[0].says.length, 2)
+  flow.compare = true
+  const [row] = boardRows(plan)
+  assert.ok(row.cells.every((cell) => !cell.arrow))
+  assert.deepEqual(
+    row.cells[0].says.map(({ act }) => act),
+    ['Tap Storm signal'],
+  )
+})
+
 check('several things to press are numbered, and what a row already said is not said again', () => {
   const plan = example()
   const [first] = plan.screens[0].captures

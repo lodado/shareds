@@ -94,7 +94,7 @@ outcomes, the `when` names the other case: "If the next run is lost". `screen-pl
 cell sits inside a main row; that warning can stay.
 
 Ideas to choose from are outcomes too: the item that starts the moment gets one alternative per idea, with the idea's name
-as its `when`. A cell that skips a few actions says them in the `when`: "Fight the beast in the cave and win".
+as its `when`, and the row gets `"compare": true`, so no arrow says one follows the other. A cell that skips a few actions says them in the `when`: "Fight the beast in the cave and win".
 
 Write triggers as the player would say them, since they become the labels: "Tap Send", "보내기를 누르면", "After 2 nights".
 Measure boxes from the running page with that skill's `snippet`: the ring is drawn there. Give a capture the items a

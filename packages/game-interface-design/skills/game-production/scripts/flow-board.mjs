@@ -60,10 +60,10 @@ function passage(from, to) {
 const pressesOf = (capture) =>
   list(capture.items).filter(({ interaction }) => isText(interaction?.trigger) && isText(interaction.response))
 
-/** What each press does, as the board says it: the usual outcome, then the others. */
-function saysOf(item, number) {
+/** What each press does, as the board says it: the usual outcome, then the others, which in a row of ideas are the ideas. */
+function saysOf(item, { number, compare } = {}) {
   const { trigger, response, alternatives } = item.interaction
-  const others = list(alternatives).filter((other) => isText(other.when) && isText(other.response))
+  const others = list(compare ? [] : alternatives).filter((other) => isText(other.when) && isText(other.response))
   return [
     { number, act: trigger, result: response },
     ...others.map(({ when, response: result }) => ({ act: when, result })),
@@ -73,6 +73,7 @@ function saysOf(item, number) {
 function rowOf({ flow, steps }, lang) {
   const known = steps.filter((entry) => entry.capture)
   const said = new Set()
+  const { compare } = flow
   const fresh = ({ act, result }) => {
     const key = `${act}\n${result}`
     return !said.has(key) && said.add(key)
@@ -83,7 +84,7 @@ function rowOf({ flow, steps }, lang) {
     const presses = pressesOf(capture)
     const cell = {
       when: position === 0 ? screen.name : passage(known[position - 1], entry) ?? '',
-      arrow: position > 0 && !capture.before,
+      arrow: !compare && position > 0 && !capture.before,
       name: capture.caption,
       line: step.note,
       image: capture.image,
@@ -91,14 +92,16 @@ function rowOf({ flow, steps }, lang) {
       bad: capture.state === 'error',
       id: capture.id,
       presses,
-      says: presses.flatMap((item, at) => saysOf(item, presses.length > 1 ? at + 1 : undefined)).filter(fresh),
+      says: presses
+        .flatMap((item, at) => saysOf(item, { number: presses.length > 1 ? at + 1 : undefined, compare }))
+        .filter(fresh),
       crop,
       width,
       height,
     }
     const before = {
       when: NOW[lang] ?? NOW.en,
-      arrow: position > 0,
+      arrow: !compare && position > 0,
       name: capture.beforeCaption ?? capture.caption,
       line: capture.beforeNote ?? '',
       image: capture.before,
