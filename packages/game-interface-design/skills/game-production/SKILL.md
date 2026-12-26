@@ -45,12 +45,15 @@ alone. `screen-plan` is a separate plugin: without it, write the same plan file 
 2. **Plan.** Rules with ids, each with its numbers and its source. Say what stays as it is. When the request undoes
    something the owner decided before, name that decision and its date and ask; do not reverse it quietly.
 3. **Flow draft.** When a screen changes, draw it in the same turn as the plan, even when the request never says draft:
-   rows of real game screens, in the order a player meets them, with the cost, the block, the loss and the way out. A
+   rows of real game screens, in the order a player meets them, with the cost, the block, the loss and the way out. On
+   each screen ring what the player presses and write what it does ([a flow as short as it gets](examples/flow.md)). A
    plan without its flow is unfinished work, not a question for the owner. When the change makes a new sound, the page
-   to hear it on belongs to the draft. When it is about how something feels, so does a copy the owner can play, and that
-   link goes first.
-4. **One approval.** Give the plan and the draft in one reply, link first (a file to open, when there is no canvas), and stop. The repository's code has not
-   changed. An answer that corrects the plan is not an approval: fix both and show them again.
+   to hear it on belongs to the draft. The draft is captured from a
+   changed copy, so give the owner that copy to play when they can open it, with today's beside it. For feel and
+   difficulty its link goes first.
+4. **One approval.** Give the plan and the draft in one reply, link first (a file to open, when there is no canvas), and
+   stop. The repository's code has not changed. An answer that corrects the plan is not an approval: fix both and show
+   them again.
 5. **Build.** Tests first, in the plan's order. Sound goes in with the thing that makes it, in the same change.
 6. **Check.** An independent review where the host asks for one. Then put a capture of the build beside each approved
    cell; a difference you did not mean is a defect. Measure balance when a number that decides fights has moved.

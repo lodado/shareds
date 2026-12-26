@@ -8,7 +8,8 @@ reply with that, right under the link. A rule that stays as it is still gets an 
 file it is in.
 
 Test what the request claims. Say what is true and what is not, with the count: "17 of 40 cautious runs end inside a
-minute; only 2 of 40 when the player keeps moving". Look also for what was tried and turned down before.
+minute; only 2 of 40 when the player keeps moving". Look also for what was tried and turned down before. Check
+which version the players have: the fix may be built and not yet shipped.
 
 ## From a reference to a rule
 
@@ -78,7 +79,8 @@ measure on, so the plan can carry the result.
 bots, and let one play like the person in the complaint: a bot that never stops moving shows no trouble for beginners.
 
 **Measure what was complained about.** "Dies too early" is the time of death and what dealt the damage, not the win rate.
-For something new, where "off" is always zero, measure whether a player can use it: how often the lost pack is reached.
+Easing one stage moves the wall to the next: measure the stage after it too, and taper the change when it shows. For
+something new, where "off" is always zero, measure whether a player can use it: how often the lost pack is reached.
 
 The target goes in the reply and the plan's `summary`; it is not a rule and needs no cell.
 

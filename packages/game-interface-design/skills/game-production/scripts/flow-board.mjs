@@ -10,6 +10,8 @@ import { runCommand } from './command.mjs'
 
 const NOW = { en: 'Now', ko: '지금' }
 const PAGE = { padding: 48, gap: 44, portrait: 390, landscape: 844 }
+const WHOLE = { x: 0, y: 0, w: 100, h: 100 }
+const RING = 4
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
 const MADE = 'flow-board'
 const LARGEST_FRAME = 8000
@@ -54,30 +56,56 @@ function passage(from, to) {
   return null
 }
 
+/** The things a player can press on a capture, or wait for: the items whose trigger and response are both written. */
+const pressesOf = (capture) =>
+  list(capture.items).filter(({ interaction }) => isText(interaction?.trigger) && isText(interaction.response))
+
+/** What each press does, as the board says it: the usual outcome, then the others. */
+function saysOf(item, number) {
+  const { trigger, response, alternatives } = item.interaction
+  const others = list(alternatives).filter((other) => isText(other.when) && isText(other.response))
+  return [
+    { number, act: trigger, result: response },
+    ...others.map(({ when, response: result }) => ({ act: when, result })),
+  ]
+}
+
 function rowOf({ flow, steps }, lang) {
   const known = steps.filter((entry) => entry.capture)
+  const said = new Set()
+  const fresh = ({ act, result }) => {
+    const key = `${act}\n${result}`
+    return !said.has(key) && said.add(key)
+  }
   const cells = known.flatMap((entry, position) => {
     const { capture, screen, step } = entry
-    const { width, height } = capture
-    const when = position === 0 ? screen.name : passage(known[position - 1], entry) ?? ''
+    const { width, height, crop } = capture
+    const presses = pressesOf(capture)
     const cell = {
-      when,
+      when: position === 0 ? screen.name : passage(known[position - 1], entry) ?? '',
+      arrow: position > 0 && !capture.before,
       name: capture.caption,
       line: step.note,
       image: capture.image,
       video: capture.video,
       bad: capture.state === 'error',
-      crop: capture.crop,
+      id: capture.id,
+      presses,
+      says: presses.flatMap((item, at) => saysOf(item, presses.length > 1 ? at + 1 : undefined)).filter(fresh),
+      crop,
       width,
       height,
     }
     const before = {
       when: NOW[lang] ?? NOW.en,
+      arrow: position > 0,
       name: capture.beforeCaption ?? capture.caption,
       line: capture.beforeNote ?? '',
       image: capture.before,
       bad: false,
-      crop: capture.crop,
+      presses: [],
+      says: [],
+      crop,
       width,
       height,
     }
@@ -157,6 +185,25 @@ function checkNumbers(texts, where, allowed, report) {
     )
 }
 
+/** A press the board cannot ring: no box, or one that reaches outside what the cell shows. */
+function hidden({ box }, { x, y, w, h }) {
+  if (!box || !cropFits(box)) return true
+  return box.x + box.w <= x || box.x >= x + w || box.y + box.h <= y || box.y >= y + h
+}
+
+function checkPresses({ capture, item }, where, report) {
+  const presses = pressesOf(capture)
+  if (!presses.includes(item))
+    report(
+      'nothing_pressed',
+      `${where}: point the step at what the player presses or waits for here, with its trigger and its response.`,
+    )
+  const cut = capture.crop && !capture.video && cropFits(capture.crop)
+  const shown = cut ? capture.crop : WHOLE
+  for (const press of presses.filter((entry) => hidden(entry, shown)))
+    report('press_not_visible', `${where}: the box of "${press.name}" is not inside the picture the cell shows.`)
+}
+
 function checkCells({ flow, steps }, allowed, report) {
   checkNumbers([flow.goal], `${flow.id ?? flow.name}, goal`, allowed, report)
   steps.forEach((entry, position) => {
@@ -169,9 +216,11 @@ function checkCells({ flow, steps }, allowed, report) {
       report('cell_without_name', `${where}: write the capture's caption, the name of what it shows.`)
     if (!isText(entry.step.note))
       report('cell_without_line', `${where}: write the step's note, one or two sentences with the rule's numbers.`)
+    checkPresses(entry, where, report)
     // The first label is a screen's name ("Chapter 1"), not a claim about a rule.
     const { caption, beforeCaption, beforeNote } = entry.capture
-    const said = [position > 0 ? when : '', caption, entry.step.note, beforeCaption, beforeNote]
+    const does = pressesOf(entry.capture).flatMap((item) => saysOf(item).flatMap(({ act, result }) => [act, result]))
+    const said = [position > 0 ? when : '', caption, entry.step.note, beforeCaption, beforeNote, ...does]
     return checkNumbers(said, where, allowed, report)
   })
 }
@@ -211,8 +260,6 @@ export function checkFlow(plan, dir) {
 }
 
 // ---------- drawing the board
-
-const WHOLE = { x: 0, y: 0, w: 100, h: 100 }
 
 /** The size a cell gets on the board and how much its picture is scaled. A crop keeps the scale of the whole screen, and
  * grows only when that would leave it narrower than a phone. */
@@ -292,22 +339,66 @@ function picture(cell, { sheet, sheetPath, source }) {
   }px; height: ${whole.height * scale}px; max-width: none">`
 }
 
+const NUMBERED =
+  'display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 12px; background: #ffc400; color: #0f1419; font: 700 15px/1 system-ui, sans-serif'
+
+/** A ring around what is pressed, 4 px outside it, in the same colour as the words that say what the press does. */
+function ringHtml(cell, item, number) {
+  const { width, height, scale } = frameOf(cell)
+  const { x, y } = cell.crop ?? WHOLE
+  const across = (percent) => (cell.width * percent * scale) / 100
+  const down = (percent) => (cell.height * percent * scale) / 100
+  const left = Math.max(0, across(item.box.x - x) - RING)
+  const top = Math.max(0, down(item.box.y - y) - RING)
+  const right = Math.min(width, across(item.box.x + item.box.w - x) + RING)
+  const bottom = Math.min(height, down(item.box.y + item.box.h - y) + RING)
+  const [w, h] = [right - left, bottom - top]
+  const mark = number ? `<i style="position: absolute; left: -3px; top: -3px; ${NUMBERED}">${number}</i>` : ''
+  return `<div data-press="${escapeHtml(cell.id)}.${item.n}" style="position: absolute; left: ${Math.round(
+    left,
+  )}px; top: ${Math.round(top)}px; width: ${Math.round(w)}px; height: ${Math.round(
+    h,
+  )}px; box-sizing: border-box; border: 3px solid #ffc400; border-radius: 10px; box-shadow: 0 0 0 2px #0f1419, inset 0 0 0 1px #0f1419; pointer-events: none">${mark}</div>`
+}
+
+function saysHtml(says) {
+  if (says.length === 0) return ''
+  const lines = says.map(({ number, act, result }) => {
+    const mark = number ? `<i style="${NUMBERED}; margin-right: 8px; vertical-align: 2px">${number}</i>` : ''
+    return `<li style="margin: 0; font-size: 18px; line-height: 1.55">${mark}<b style="color: #ffc400">${escapeHtml(
+      act,
+    )}</b> <span>${escapeHtml(result)}</span></li>`
+  })
+  return `<ul style="margin: 0; padding: 12px 0 0; list-style: none; border-top: 1px solid #3a464f; display: flex; flex-direction: column; gap: 8px">${lines.join(
+    '',
+  )}</ul>`
+}
+
+// Drawn in the gap before the cell, level with the words that say what brought the player here.
+const ARROW =
+  '<svg data-arrow viewBox="0 0 32 24" width="32" height="24" aria-hidden="true" style="position: absolute; left: -38px; top: 4px"><path d="M2 12h26M19 3l9 9-9 9" fill="none" stroke="#ffc400" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
 function cellHtml(cell, options) {
   const { width, height } = frameOf(cell)
   const chip = cell.bad ? 'background: #4a1f1c; color: #ffb4a8' : 'background: #27323b; color: #e6eaec'
-  return `<div style="width: ${width}px; flex: none; display: flex; flex-direction: column; gap: 16px">
+  const rings = cell.presses.map((item, at) => ringHtml(cell, item, cell.presses.length > 1 ? at + 1 : undefined))
+  return `<div style="position: relative; width: ${width}px; flex: none; display: flex; flex-direction: column; gap: 16px">
+${
+  cell.arrow ? ARROW : ''
+}<div style="min-height: 32px"><span style="display: inline-block; padding: 3px 10px; border-radius: 4px; font-size: 18px; line-height: 1.45; ${chip}">${escapeHtml(
+    cell.when,
+  )}</span></div>
 <div style="position: relative; width: ${width}px; height: ${height}px; overflow: hidden; border-radius: 12px; outline: 1px solid #3a464f">${picture(
     cell,
     options,
-  )}</div>
-<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap"><span style="padding: 2px 8px; border-radius: 4px; font-size: 16px; line-height: 1.45; ${chip}">${escapeHtml(
-    cell.when,
-  )}</span><h3 style="margin: 0; font-size: 22px; line-height: 1.3">${escapeHtml(cell.name)}</h3></div>
+  )}${rings.join('')}</div>
+<h3 style="margin: 0; font-size: 22px; line-height: 1.3">${escapeHtml(cell.name)}</h3>
 ${
   cell.line
     ? `<p style="margin: 0; font-size: 18px; line-height: 1.55; color: #e6eaec">${escapeHtml(cell.line)}</p>`
     : ''
 }
+${saysHtml(cell.says)}
 </div>`
 }
 
@@ -335,8 +426,20 @@ const linesOf = (text, size, width) =>
   )
 function cellHeight(cell) {
   const { width, height } = frameOf(cell)
-  const [title, words] = [linesOf(`${cell.when}   ${cell.name}`, 20, width), linesOf(cell.line, 18, width)]
-  return height + 16 + 32 * title + 16 + 28 * words
+  const lines = (text, size) => linesOf(text, size, width)
+  const says = cell.says.map(({ act, result }) => 28 * lines(`   ${act} ${result}`, 18) + 8)
+  const spoken = says.length > 0 ? 21 + says.reduce((sum, tall) => sum + tall, 0) : 0
+  return (
+    6 +
+    27 * lines(cell.when, 18) +
+    16 +
+    height +
+    16 +
+    29 * lines(cell.name, 22) +
+    16 +
+    28 * lines(cell.line, 18) +
+    spoken
+  )
 }
 const rowHeight = (row) =>
   30 + 34 + (isText(row.goal) ? 33 : 0) + 24 + Math.max(0, ...row.cells.map((cell) => cellHeight(cell)))

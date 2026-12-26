@@ -7,8 +7,11 @@ screen, in the same reply.
 
 - **A row per subject**, a cell per moment, in the order a player meets them: the first place it shows, the tap, the
   choice, the turn after, what it leads to later, the way out.
-- **A cell** is the whole game screen, then what brought the player there ("Tap Storm signal", "After 2 nights"), a name
-  of two to four words, and one or two sentences with the rule's numbers.
+- **A cell** says what brought the player there ("Tap Storm signal", "After 2 nights"), shows the whole game screen, and
+  gives it a name of two to four words and one or two sentences with the rule's numbers.
+- **What to press is ringed on the picture, and what it does is written under it.** This is what makes a row a flow and
+  not a gallery: the reader sees the button, reads "Tap Send: takes the oil and closes the sheet", and the arrow leads to
+  that screen. Say what the other ways out do too: close, not enough, a second tap.
 - **At least one refusal or loss**, marked red. Show the price before the act and what is spent after it.
 - **What does not change** is one line at the top, never a cell.
 - A feature with several parts needs 2 to 4 rows and 10 to 25 cells, a small change 6 to 10. The first row carries the
@@ -20,10 +23,10 @@ screen, in the same reply.
 
 ## Rows first
 
-Write the rows as text before any picture, in the plan file's `flows`, one line per cell: what brought the player here,
-what they see, which rule it shows. Then read it against the rules. A rule with no cell is a missing cell, or a rule
-nobody will notice in play. Read each row as the player: would they know this is here, what it costs, and that it
-worked?
+Write the rows as text before any picture, one line per cell: what the player sees, what they press, what happens then.
+[The short example](../examples/flow.md) is the whole form. Then put them in the plan file and read them against the rules. A rule with no cell is a missing cell, or a rule
+nobody will notice in play. Read each row as the player: would they know this is here, what to press, what it
+costs, and that it worked?
 
 ## Real screens
 
@@ -74,6 +77,8 @@ The draft is a `screen-plan` file. Load that skill for its field list and writin
 | A row                           | A flow. Its `name` is the row's title; `goal`, when given, is the line under it                                             |
 | A cell                          | A step: `capture`, the `item` acted on next, and `note`, the sentences under the picture                                    |
 | What brought the player there   | The `trigger` of the item before it, or the `when` of the alternative that led here. Never typed again                      |
+| The ring on the picture         | The `box` of every item with an `interaction` on that capture                                                               |
+| What a press does               | That item's `response`, then each alternative's `when` and `response`                                                       |
 | The first cell's label          | The name of its screen                                                                                                      |
 | The line at the top             | The plan's `summary`: what stays as it is                                                                                   |
 | The cell's name                 | The capture's `caption`                                                                                                     |
@@ -92,8 +97,8 @@ Ideas to choose from are outcomes too: the item that starts the moment gets one 
 as its `when`. A cell that skips a few actions says them in the `when`: "Fight the beast in the cave and win".
 
 Write triggers as the player would say them, since they become the labels: "Tap Send", "보내기를 누르면", "After 2 nights".
-The board does not draw item boxes, so give a capture only the items a step acts on or a rule needs, each with a rough
-box. A `missing_state` warning can stay as well.
+Measure boxes from the running page with that skill's `snippet`: the ring is drawn there. Give a capture the items a
+player can press and those a rule needs, no more. A `missing_state` warning can stay as well.
 
 ```sh
 node <screen-plan>/scripts/cli.mjs validate plan.json                    # the shape, and that each cell leads to the next
@@ -101,10 +106,11 @@ node <this-skill>/scripts/flow-board.mjs plan.json board.html            # the d
 node <this-skill>/scripts/flow-board.mjs plan.json project/Name.dc.html --sheet media/name.jpg --canvas <page id>
 ```
 
-`flow-board` refuses to draw when a rule is on no cell, a cell has no name or sentence, a number the player or the owner
+`flow-board` refuses to draw when a rule is on no cell, a cell has no name or sentence, nothing is pressed in a cell or the
+press is outside its picture, a number the player or the owner
 reads is in no rule, a picture is missing or another size, or no capture has the state `error`. Numbers are read from the
-summary, each row's goal, every label but a row's first, and the words under both the new and the current look: a rule
-that moves a number names both, "raises 40 to 52". Fix the draft. Do not reword a rule to fit a wrong cell.
+summary, each row's goal, every label but a row's first, and the words under both the new and the current look and in
+what each press does: a rule that moves a number names both, "raises 40 to 52". Fix the draft. Do not reword a rule to fit a wrong cell.
 
 A change of looks alone has no `policies`. Only names, sentences and pictures are checked then, and the command says so;
 when that note appears for a change that does have rules, they are missing from the file.

@@ -382,6 +382,72 @@ check('pictures kept by the host are linked by the address it gave them, and a m
   assert.throws(() => renderBoard(plan, { sheet: 'media/rescue.jpg', urls }), /rescue-shots-start\.mp4/)
 })
 
+check('a cell rings what the player presses and says what happens, and an arrow leads to the next', () => {
+  const plan = example()
+  const { html } = renderBoard(plan)
+  // 5.1% and 81.5% of a 390x844 screen, 4 px outside the button
+  assert.match(html, /<div data-press="S1-default\.1" style="[^"]*left: 16px; top: 684px; width: 356px; height: 58px/)
+  assert.match(html, /Tap Storm signal<\/b> <span>Opens the sheet over the map\.<\/span>/)
+  assert.match(html, /With fewer than 20 oil<\/b> <span>The sheet opens with Send disabled/)
+  const steps = plan.flows.reduce((sum, flow) => sum + flow.steps.length - 1, 0)
+  assert.equal(html.match(/data-arrow/g).length, steps)
+})
+
+check('the arrow points at today when a cell shows it first, and today is not pressed', () => {
+  const plan = example()
+  const second = plan.screens[1].captures[0]
+  second.before = plan.screens[0].captures[0].image
+  const [row] = boardRows(plan)
+  const at = row.cells.findIndex((cell) => cell.when === 'Now')
+  assert.deepEqual([row.cells[at].arrow, row.cells[at].presses, row.cells[at + 1].arrow], [true, [], false])
+})
+
+check('several things to press are numbered, and what a row already said is not said again', () => {
+  const plan = example()
+  const [first] = plan.screens[0].captures
+  first.items.push({
+    n: 2,
+    name: 'Lamp',
+    box: { x: 40, y: 40, w: 10, h: 10 },
+    interaction: { trigger: 'Tap the lamp', response: 'It dims.' },
+  })
+  const { html } = renderBoard(plan)
+  assert.match(html, /<i[^>]*>2<\/i><b[^>]*>Tap the lamp<\/b> <span>It dims\.<\/span>/)
+  plan.flows[0].steps.splice(1, 0, { ...plan.flows[0].steps[0] })
+  assert.equal(boardRows(plan)[0].cells[1].says.length, 0)
+  assert.equal(boardRows(plan)[0].cells[1].presses.length, 2)
+})
+
+check('the short example says every press of the full one', () => {
+  const short = read('examples/flow.md')
+  for (const [flow, row] of example().flows.entries())
+    for (const cell of boardRows(example())[flow].cells.slice(1)) {
+      const act = cell.when.startsWith('With') ? 'Tap Storm signal' : cell.when
+      assert.ok(short.includes(`_${act}._`), `${row.name}: ${act}`)
+    }
+})
+
+check('a cell where nothing is pressed, or the press cannot be seen, is an error', () => {
+  const silent = example()
+  delete silent.screens[0].captures[0].items[0].interaction.response
+  assert.ok(codes(checkFlow(silent, HOME)).includes('nothing_pressed'))
+  const pointless = example()
+  delete pointless.flows[0].steps[0].item
+  assert.ok(codes(checkFlow(pointless, HOME)).includes('nothing_pressed'))
+  const outside = example()
+  outside.screens[0].captures[0].items[0].box = { x: 90, y: 90, w: 20, h: 5 }
+  assert.deepEqual(codes(checkFlow(outside, HOME)), ['press_not_visible'])
+  const cropped = example()
+  cropped.screens[0].captures[0].crop = { x: 0, y: 0, w: 100, h: 50 }
+  assert.deepEqual(codes(checkFlow(cropped, HOME)), ['press_not_visible'])
+})
+
+check('a number in what a press does must be in a rule too', () => {
+  const plan = example()
+  plan.screens[0].captures[0].items[0].interaction.response = 'Opens the sheet in 777 ms.'
+  assert.deepEqual(codes(checkFlow(plan, HOME)), ['number_not_in_rules'])
+})
+
 check('the plain page starts its videos by itself and folds a long row into the window', () => {
   const plan = example()
   assert.doesNotMatch(renderBoard(plan).html, /<script/)
