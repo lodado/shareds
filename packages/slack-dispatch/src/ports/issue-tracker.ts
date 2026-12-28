@@ -16,13 +16,26 @@ export interface Issue {
   updatedAt: Date
   // The account id of who reported it; null when the tracker does not say. Never a display name.
   reporterId: string | null
+  // Who made it and who it is assigned to, as account ids.
+  creatorId: string | null
+  assigneeId: string | null
+  // Whether the tracker counts it as finished.
+  done: boolean
   createdAt: Date
+}
+
+// One change in the history of an issue: who made it and which fields it touched.
+export interface IssueEdit {
+  authorId: string
+  fields: readonly string[]
 }
 
 export interface IssueComment {
   id: string
   // The account id of the author.
   authorId: string
+  // The account id of who last changed it.
+  updateAuthorId: string
   // Plain text, with the addresses of its links.
   text: string
   createdAt: Date
@@ -54,4 +67,8 @@ export interface IssueTrackerPort {
   // Adds one comment; `url`, which is part of `text`, is written as a link. Throws CommentUncertain when it cannot be
   // told whether the comment was added.
   addComment: (key: string, text: string, url: string) => Promise<void>
+  // The whole history of the issue, oldest first. Throws when not all of it could be read.
+  changelogOf: (key: string) => Promise<IssueEdit[]>
+  // The account id of the authenticated user.
+  myAccountId: () => Promise<string>
 }

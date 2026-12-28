@@ -1,7 +1,7 @@
 // IssueTrackerPort on the Jira Cloud REST API v3, on the built-in fetch. Answers are checked for their shape before
 // anything else sees them, and no error carries the token.
 
-import type { Issue, IssueComment, IssueQuery, IssueTrackerPort } from '../ports/issue-tracker.ts'
+import type { Issue, IssueComment, IssueEdit, IssueQuery, IssueTrackerPort } from '../ports/issue-tracker.ts'
 import { Buffer } from 'node:buffer'
 import { CommentUncertain } from '../ports/issue-tracker.ts'
 
@@ -30,10 +30,12 @@ class JiraApiError extends Error {
   }
 }
 
-const FIELDS = ['summary', 'description', 'status', 'priority', 'project', 'updated', 'reporter', 'created']
+const FIELDS = ['summary', 'description', 'status', 'priority', 'project', 'updated', 'reporter', 'creator', 'assignee', 'created']
 const DEFAULT_MAX_RESULTS = 50
 const DEFAULT_RETRIES = 3
 const DEFAULT_RETRY_MS = 2000
+// A server that does not answer must not hold the poll or a job for ever.
+const REQUEST_TIMEOUT_MS = 30_000
 const COMMENT_PAGE = 100
 // Far more than a real issue has; stops a server that never says it is done.
 const MAX_COMMENT_PAGES = 100
@@ -90,6 +92,7 @@ function parseComment(raw: unknown): IssueComment {
   return {
     id: str(raw.id),
     authorId: accountOf(raw.author),
+    updateAuthorId: accountOf(raw.updateAuthor),
     text: adfToText(raw.body).trim(),
     createdAt: dateOr0(raw.created),
   }
@@ -110,6 +113,19 @@ function commentBody(text: string, url: string): unknown {
   return { type: 'doc', version: 1, content: [{ type: 'paragraph', content }] }
 }
 
+const isDone = (status: unknown): boolean =>
+  isRecord(status) && isRecord(status.statusCategory) && status.statusCategory.key === 'done'
+
+// One entry of a changelog. A field is named by its id when it has one.
+function parseEdit(raw: unknown): IssueEdit {
+  const entry = isRecord(raw) ? raw : {}
+  const items: unknown[] = Array.isArray(entry.items) ? entry.items : []
+  return {
+    authorId: accountOf(entry.author),
+    fields: items.flatMap((item) => (isRecord(item) ? [(str(item.fieldId) || str(item.field)).toLowerCase()] : [])),
+  }
+}
+
 export function parseIssue(raw: unknown, baseUrl: string): Issue | null {
   if (!isRecord(raw) || !isRecord(raw.fields)) return null
   const key = str(raw.key)
@@ -126,6 +142,9 @@ export function parseIssue(raw: unknown, baseUrl: string): Issue | null {
     url: `${baseUrl}/browse/${key}`,
     updatedAt: dateOr0(fields.updated),
     reporterId: accountOf(fields.reporter) || null,
+    creatorId: accountOf(fields.creator) || null,
+    assigneeId: accountOf(fields.assignee) || null,
+    done: isDone(fields.status),
     createdAt: dateOr0(fields.created),
   }
 }
@@ -163,6 +182,7 @@ export function createJiraIssueTracker(credentials: JiraCredentials, options: Ji
     for (let attempt = 0; ; attempt += 1) {
       const response = await fetchImpl(`${baseUrl}${path}`, {
         ...init,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: { Authorization: auth, Accept: 'application/json', 'Content-Type': 'application/json' },
       })
       if (response.status !== 429 || attempt >= maxRetries) return response
@@ -181,7 +201,36 @@ export function createJiraIssueTracker(credentials: JiraCredentials, options: Ji
     return { comments: body.comments, total: body.total }
   }
 
+  async function changelogPage(key: string, startAt: number): Promise<{ values: unknown[]; total: number }> {
+    const path = `/rest/api/3/issue/${key}/changelog?startAt=${startAt}&maxResults=${COMMENT_PAGE}`
+    const response = await call('changelog', path)
+    if (!response.ok) throw new JiraApiError('changelog', response.status)
+    const body: unknown = await response.json()
+    if (!isRecord(body) || !Array.isArray(body.values) || typeof body.total !== 'number') {
+      throw new Error('jira changelog: the answer has no list of changes')
+    }
+    return { values: body.values, total: body.total }
+  }
+
   return {
+    changelogOf: async (key) => {
+      if (!ISSUE_KEY.test(key)) throw new RangeError('not an issue key')
+      const found: IssueEdit[] = []
+      for (let page = 0; page < MAX_COMMENT_PAGES; page += 1) {
+        const { values, total } = await changelogPage(key, found.length)
+        found.push(...values.map(parseEdit))
+        if (found.length >= total) return found
+        if (values.length === 0) break
+      }
+      throw new Error('jira changelog: not all of the history could be read')
+    },
+    myAccountId: async () => {
+      const response = await call('myself', '/rest/api/3/myself')
+      if (!response.ok) throw new JiraApiError('myself', response.status)
+      const id = accountOf(await response.json())
+      if (id === '') throw new Error('jira myself: the answer names no account')
+      return id
+    },
     commentsOf: async (key) => {
       if (!ISSUE_KEY.test(key)) throw new RangeError('not an issue key')
       const found: IssueComment[] = []

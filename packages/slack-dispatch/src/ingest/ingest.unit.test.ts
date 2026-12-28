@@ -9,9 +9,11 @@ import { SlackApiError } from '../slack/client'
 import {
   applyEvent,
   closeStore,
+  createItems,
   getItem,
   listEvents,
   listItems,
+  markMentionSeen,
   openStore,
   setReview,
   setRunChoice,
@@ -1090,5 +1092,72 @@ describe('ingestMentions as a tag an auto item already stands for', () => {
     const deps = setup(fake)
     withAutoItem(deps, at(10))
     expect(await ingestMentions(deps, real)).toMatchObject({ created: 1, autoHandled: 0 })
+  })
+
+  const LINK = (ts: string) => `https://acme.slack.com/archives/C1/p${ts.replace('.', '')}?thread_ts=${at(5)}`
+
+  function taggedFirst(deps: IngestDeps, ts: string): void {
+    createItems(deps.store, `slack:C1:${at(5)}`, ['web-app'], {
+      meta: { 'web-app': { url: LINK(ts), seenUntil: ts } },
+    })
+    applyEvent(deps.store, `slack:C1:${at(5)}#web-app`, { type: 'triage', handled: false, confident: false })
+  }
+
+  const stageOfTag = (deps: IngestDeps) => getItem(deps.store, `slack:C1:${at(5)}#web-app`)?.stage
+
+  it('to close an item made from the tag before the ticket, with an event', () => {
+    const deps = setup(fakeSlack([]))
+    taggedFirst(deps, at(10))
+    withAutoItem(deps, at(10))
+    expect(stageOfTag(deps)).toBe('declined')
+    expect(listEvents(deps.store).map((event) => event.type)).toContain('auto_duplicate_closed')
+  })
+
+  it('to close it when the address is found after the ticket was taken in', () => {
+    const deps = setup(fakeSlack([]))
+    taggedFirst(deps, at(10))
+    const items = createSqliteItemRepository(deps.store)
+    const auto = { issueKey: 'PROJ-1', createdAt: SINCE.toISOString() }
+    const key = items.createTriaged(
+      { sourceKey: 'jira:PROJ-1', repo: 'web-app', meta: { auto } },
+      { handled: false, confident: true },
+    )
+    expect(stageOfTag(deps)).toBe('notified')
+    items.setSlackAddress(key, { slackThread: `C1:${at(5)}`, slackTs: at(10) })
+    expect(stageOfTag(deps)).toBe('declined')
+  })
+
+  it('to keep an item that covers more tags than that message', () => {
+    const deps = setup(fakeSlack([]))
+    taggedFirst(deps, at(10))
+    markMentionSeen(deps.store, `slack:C1:${at(5)}#web-app`, at(30))
+    withAutoItem(deps, at(10))
+    expect(stageOfTag(deps)).toBe('notified')
+  })
+
+  it.each(['failed', 'declined', 'merged', 'skipped'])('to make an item for the tag when the auto item is %s', async (stage) => {
+    const deps = setup(fakeSlack([mention(10, { threadTs: at(5) })], { [`C1:${at(5)}`]: [message(5, 'U_OTHER', 'bug')] }))
+    withAutoItem(deps, at(10))
+    deps.store.db.prepare('UPDATE items SET stage = ?').run(stage)
+    expect(await ingestMentions(deps, real)).toMatchObject({ created: 1, autoHandled: 0 })
+  })
+
+  it('to keep taking tags in when the meta of one row is damaged', async () => {
+    const deps = setup(fakeSlack([mention(10)]))
+    createItems(deps.store, 'dm:D1:1.1', ['web-app'])
+    deps.store.db.prepare("UPDATE items SET meta = 'not json'").run()
+    expect(await ingestMentions(deps, real)).toMatchObject({ created: 1 })
+  })
+
+  it('to read the auto items once a pass, however many threads it has', async () => {
+    const deps = setup(fakeSlack([mention(10), mention(20), mention(30)]))
+    const prepare = deps.store.db.prepare.bind(deps.store.db)
+    let reads = 0
+    deps.store.db.prepare = (sql: string) => {
+      if (sql.includes('$.auto.issueKey')) reads += 1
+      return prepare(sql)
+    }
+    await ingestMentions(deps, real)
+    expect(reads).toBe(1)
   })
 })

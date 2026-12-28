@@ -36,7 +36,10 @@ export interface IssueIngestOptions {
 
 export interface IssueIngestSummary {
   issues: number
+  // The items a person has to choose.
   created: number
+  // The items handled without a click; left out when there are none.
+  autoCreated?: number
   alreadyKnown: number
   failed: number
 }
@@ -65,15 +68,55 @@ function routeIssue(issue: Issue, deps: IssueIngestDeps): { repo: string; reason
 
 const BACKEND_TITLE = /\[BE\]/i
 
+const TRUSTED_FIELDS: ReadonlySet<string> = new Set(['summary', 'description', 'reporter'])
+
+// Why an issue is not the words of a chosen account alone, or undefined when it is. Nobody reads an auto item before an
+// agent does, so who made it and who ever changed its text both count.
+async function distrust(
+  tracker: IssueTrackerPort,
+  issue: Issue,
+  reporters: readonly string[],
+): Promise<string | undefined> {
+  const { reporterId } = issue
+  if (reporterId === null || !reporters.includes(reporterId)) return '보고자가 정해 둔 사람이 아니에요'
+  if (issue.creatorId !== reporterId) return '만든 사람과 보고자가 달라요'
+  const edits = await tracker.changelogOf(issue.key)
+  const outsider = edits.some(
+    (edit) => !reporters.includes(edit.authorId) && edit.fields.some((field) => TRUSTED_FIELDS.has(field)),
+  )
+  return outsider ? '정해 두지 않은 사람이 제목·본문·보고자를 바꿨어요' : undefined
+}
+
+// Why the issue is no longer the owner's to work on.
+async function notOpenWork(tracker: IssueTrackerPort, issue: Issue): Promise<string | undefined> {
+  if (issue.done) return '이미 완료된 티켓이에요'
+  return issue.assigneeId === (await tracker.myAccountId()) ? undefined : '담당자가 더는 내가 아니에요'
+}
+
+// Asked again right before a push: the ticket may have been closed or handed over while it was built.
+export async function assertStillAssigned(tracker: IssueTrackerPort, issueKey: string): Promise<void> {
+  const issue = await tracker.findIssue(issueKey)
+  if (issue === null) throw new Error(`the issue ${issueKey} cannot be read`)
+  const problem = await notOpenWork(tracker, issue)
+  if (problem !== undefined) throw new Error(`${issueKey}: ${problem}`)
+}
+
 // A ticket that was only updated in the window does not start by itself: it has to be made in it.
-function autoRepoOf(issue: Issue, deps: IssueIngestDeps, since: Date): string | null {
+async function autoRepoOf(issue: Issue, deps: IssueIngestDeps, since: Date): Promise<string | null> {
   const { auto } = deps
   if (auto === undefined || issue.reporterId === null || !auto.reporters.includes(issue.reporterId)) return null
   if (!deps.route.knownRepos.includes(auto.repo) || BACKEND_TITLE.test(issue.summary)) return null
   if (issue.createdAt.getTime() < since.getTime()) return null
   const today = new Date(auto.now().getTime())
   today.setHours(0, 0, 0, 0)
-  return deps.items.autoItemsSince(today) < auto.maxPerDay ? auto.repo : null
+  if (deps.items.autoItemsSince(today) >= auto.maxPerDay) return null
+  try {
+    return (await distrust(deps.tracker, issue, auto.reporters)) === undefined ? auto.repo : null
+  } catch (error) {
+    // What cannot be checked is not trusted: the ticket waits for the owner like any other.
+    deps.items.log({ type: 'issue_changelog_failed', payload: { issue: issue.key, error: errorText(error) } })
+    return null
+  }
 }
 
 const PERMALINK = /https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})(?:\?[^\s<>|)"']*)?/
@@ -82,6 +125,7 @@ const THREAD_TS = /[?&]thread_ts=(\d+\.\d+)/
 interface SlackAddress {
   slackThread: string
   slackTs: string
+  slackUrl: string
 }
 
 // The first Slack message linked in the description or, after it, in the reporter's comments.
@@ -90,7 +134,7 @@ function slackAddressOf(issue: Issue, comments: readonly IssueComment[]): SlackA
   const [link, channel, seconds, micros] = PERMALINK.exec(text) ?? []
   if (link === undefined || channel === undefined) return undefined
   const ts = `${seconds}.${micros}`
-  return { slackThread: `${channel}:${THREAD_TS.exec(link)?.[1] ?? ts}`, slackTs: ts }
+  return { slackThread: `${channel}:${THREAD_TS.exec(link)?.[1] ?? ts}`, slackTs: ts, slackUrl: link }
 }
 
 // Only what the reporter wrote: anybody may comment on a ticket, and nobody approves this text before an agent reads it.
@@ -102,7 +146,7 @@ async function reporterComments(
   const { reporterId } = issue
   if (reporterId === null || !reporters.includes(reporterId)) return []
   const comments = await tracker.commentsOf(issue.key)
-  return comments.filter((comment) => comment.authorId === reporterId)
+  return comments.filter((comment) => comment.authorId === reporterId && comment.updateAuthorId === reporterId)
 }
 
 // The comments are extra here: when they cannot be read the item is made anyway, and a later poll looks again.
@@ -119,10 +163,14 @@ async function findSlackAddress(
   }
 }
 
-async function ingestIssue(deps: IssueIngestDeps, issue: Issue, since: Date): Promise<'created' | 'alreadyKnown'> {
+async function ingestIssue(
+  deps: IssueIngestDeps,
+  issue: Issue,
+  since: Date,
+): Promise<'created' | 'autoCreated' | 'alreadyKnown'> {
   const sourceKey = issueSourceKey(issue.key)
   if (deps.items.isKnown(sourceKey)) return 'alreadyKnown'
-  const autoRepo = autoRepoOf(issue, deps, since)
+  const autoRepo = await autoRepoOf(issue, deps, since)
   const { repo, reason } =
     autoRepo === null ? routeIssue(issue, deps) : { repo: autoRepo, reason: `Jira 자동 처리: ${autoRepo}` }
   const slack = autoRepo === null ? undefined : await findSlackAddress(deps, issue, deps.auto?.reporters ?? [])
@@ -146,7 +194,7 @@ async function ingestIssue(deps: IssueIngestDeps, issue: Issue, since: Date): Pr
     type: 'issue_seen',
     payload: { issue: issue.key, status: issue.status, priority: issue.priority, repo, reason },
   })
-  return 'created'
+  return autoRepo === null ? 'created' : 'autoCreated'
 }
 
 // A ticket often gets its Slack link a little after it was made.
@@ -173,7 +221,8 @@ export async function ingestIssues(deps: IssueIngestDeps, options: IssueIngestOp
   const summary: IssueIngestSummary = { issues: issues.length, created: 0, alreadyKnown: 0, failed: 0 }
   for (const issue of issues) {
     try {
-      summary[await ingestIssue(deps, issue, options.since)] += 1
+      const outcome = await ingestIssue(deps, issue, options.since)
+      summary[outcome] = (summary[outcome] ?? 0) + 1
     } catch (error) {
       summary.failed += 1
       deps.items.log({
@@ -227,7 +276,7 @@ export async function newestReporterComment(
   return (await reporterComments(tracker, issue, reporters)).at(-1)?.id
 }
 
-// The text of an auto item: the issue and what its reporter commented. Later comments correct what is expected, so a
+// The text of an auto item, read only while the ticket still passes every check: the issue and what its reporter commented. Later comments correct what is expected, so a
 // long description is cut before them; of comments too long by themselves the oldest go first.
 export async function readAutoIssue(
   tracker: IssueTrackerPort,
@@ -237,6 +286,8 @@ export async function readAutoIssue(
 ): Promise<AutoIssueText> {
   const issue = await tracker.findIssue(issueKey)
   if (issue === null) throw new Error(`the issue ${issueKey} cannot be read`)
+  const problem = (await distrust(tracker, issue, reporters)) ?? (await notOpenWork(tracker, issue))
+  if (problem !== undefined) throw new Error(`${issueKey}: ${problem}`)
   const comments = await reporterComments(tracker, issue, reporters)
   const head = headOf(issue)
   const said = comments.map((comment) => `- ${comment.text}`).join('\n')

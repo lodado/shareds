@@ -60,6 +60,8 @@ export interface ItemMeta {
   prLink?: PrLink
   // Set on a ticket that is planned, built and opened as a pull request without a click.
   auto?: AutoMeta
+  // Set when an `auto` is stored but cannot be read: the item is neither handled as auto nor as a normal one.
+  autoBroken?: boolean
 }
 
 export interface AutoMeta {
@@ -69,6 +71,10 @@ export interface AutoMeta {
   // `<channel>:<thread ts>` and the ts of the Slack message the ticket links, once one was found.
   slackThread?: string
   slackTs?: string
+  // The address of that message, as the ticket links it.
+  slackUrl?: string
+  // The commit the worktree started from; what is pushed is checked against it.
+  baseSha?: string
   // The newest comment of the reporter that the plan was made from.
   lastCommentId?: string
 }
@@ -385,12 +391,23 @@ function readAutoMeta(value: unknown): AutoMeta | undefined {
   const slackThread = matching(value.slackThread, /^[A-Z0-9]+:\d+\.\d+$/)
   const slackTs = matching(value.slackTs, /^\d+\.\d+$/)
   const lastCommentId = matching(value.lastCommentId, /^\d+$/)
+  const slackUrl = matching(value.slackUrl, /^https:\/\/[\w.-]+\.slack\.com\/archives\/[^\s<>|]+$/)
+  const baseSha = matching(value.baseSha, /^[0-9a-f]{40,64}$/)
   return {
     issueKey,
     createdAt,
     ...(slackThread === undefined || slackTs === undefined ? {} : { slackThread, slackTs }),
+    ...(slackUrl === undefined ? {} : { slackUrl }),
+    ...(baseSha === undefined ? {} : { baseSha }),
     ...(lastCommentId === undefined ? {} : { lastCommentId }),
   }
+}
+
+// An `auto` that is there but cannot be read is remembered as broken: such an item must not pass for a normal one.
+function autoFieldsOf(value: unknown): Pick<ItemMeta, 'auto' | 'autoBroken'> {
+  if (value === undefined) return {}
+  const auto = readAutoMeta(value)
+  return auto === undefined ? { autoBroken: true } : { auto }
 }
 
 // Only the known fields with the right type are kept, so a damaged or hand-edited row cannot put anything else into
@@ -407,7 +424,6 @@ function parseMeta(json: string): ItemMeta {
   const read = readAnalysis(analysis)
   const review = readReviewMeta(parsed.review)
   const prLink = readPrLink(parsed.prLink)
-  const auto = readAutoMeta(parsed.auto)
   return {
     ...(typeof summary === 'string' ? { summary } : {}),
     ...(typeof url === 'string' ? { url } : {}),
@@ -420,7 +436,7 @@ function parseMeta(json: string): ItemMeta {
     ...(isText(seenUntil) ? { seenUntil } : {}),
     ...(review === undefined ? {} : { review }),
     ...(prLink === undefined ? {} : { prLink }),
-    ...(auto === undefined ? {} : { auto }),
+    ...autoFieldsOf(parsed.auto),
   }
 }
 
@@ -488,9 +504,32 @@ export function setAutoMeta(store: Store, itemKey: string, patch: Partial<AutoMe
     mergeMeta(store, itemKey, { auto: { ...auto, ...patch } })
     logEvent(store, { itemKey, kind: 'system', type: 'auto_saved', payload: patch })
   })
+  const { slackThread, slackTs } = patch
+  if (slackThread !== undefined && slackTs !== undefined) closeTaggedTwins(store, { slackThread, slackTs })
 }
 
-const IS_AUTO = `json_extract(meta, '$.auto.issueKey') IS NOT NULL`
+const LINKED_MESSAGE = /\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})(?:\?|$)/
+
+// A Slack item that waits for the owner and was made from one tag only, the message an auto item links, is the same
+// work a second time. One that covers a later tag too stays: that tag may ask for something else.
+export function closeTaggedTwins(store: Store, address: { slackThread: string; slackTs: string }): void {
+  const [channel = ''] = address.slackThread.split(':')
+  const waiting = store.db
+    .prepare(`SELECT ${ITEM_COLUMNS} FROM items WHERE stage = 'notified' AND thread_key LIKE ?`)
+    .all(`slack:${channel}:%`)
+    .map(toItemRow)
+  for (const item of waiting) {
+    const [, linked, seconds, micros] = LINKED_MESSAGE.exec(item.meta.url ?? '') ?? []
+    if (linked !== channel || `${seconds}.${micros}` !== address.slackTs || item.meta.seenUntil !== address.slackTs) {
+      continue
+    }
+    applyEvent(store, item.key, { type: 'reject', owner: true })
+    logEvent(store, { itemKey: item.key, kind: 'system', type: 'auto_duplicate_closed', payload: address })
+  }
+}
+
+// json_extract throws on a row that is not JSON, and one such row must not stop every read.
+const IS_AUTO = `CASE WHEN json_valid(meta) THEN json_extract(meta, '$.auto.issueKey') END IS NOT NULL`
 
 export function countAutoItemsSince(store: Store, since: Date): number {
   const row = store.db

@@ -278,6 +278,8 @@ interface Candidate {
 
 interface Pass {
   includeBots: boolean
+  // Read once a pass.
+  autoMessages: ReadonlySet<string>
   dryRun: boolean
 }
 
@@ -470,14 +472,18 @@ function prLinkMeta(links: readonly string[], from: string, reviewed: boolean): 
   return ref === undefined ? {} : { prLink: { url: ref.url, from } }
 }
 
-// The tags that are exactly a message an auto item stands for: its work is under way, so they ask for nothing new.
-function withoutAutoMessages(store: Store, channelId: string, mentions: readonly Mention[]): Mention[] {
-  const linked = new Set(
-    listAutoItems(store).flatMap(({ meta: { auto } }) =>
-      auto?.slackTs === undefined ? [] : [`${auto.slackThread?.split(':')[0]}:${auto.slackTs}`],
-    ),
+// `<channel>:<ts>` of the messages the auto items under way stand for. A failed or finished one stands for none: a tag
+// of its message is a new request.
+const isUnderWay = (stage: Stage): boolean => stage !== 'failed' && !FINISHED_STAGES.has(stage)
+
+function autoMessagesOf(store: Store): ReadonlySet<string> {
+  return new Set(
+    listAutoItems(store)
+      .filter((item) => isUnderWay(item.stage))
+      .flatMap(({ meta: { auto } }) =>
+        auto?.slackTs === undefined ? [] : [`${auto.slackThread?.split(':')[0]}:${auto.slackTs}`],
+      ),
   )
-  return mentions.filter((mention) => !linked.has(`${channelId}:${mention.ts}`))
 }
 
 // Written down as a closed item, so the next tag of the thread is new and this one is not looked at again.
@@ -490,7 +496,8 @@ function closeAutoThread(store: Store, candidate: Candidate): ThreadOutcome {
 async function ingestThread(deps: IngestDeps, candidate: Candidate, pass: Pass): Promise<ThreadOutcome> {
   const { store, slack, ownerId, route } = deps
   const { existing } = candidate
-  const fresh = withoutAutoMessages(store, candidate.thread.channelId, candidate.fresh)
+  // A tag that is exactly such a message asks for nothing new.
+  const fresh = candidate.fresh.filter((mention) => !pass.autoMessages.has(`${candidate.thread.channelId}:${mention.ts}`))
   if (fresh.length === 0) {
     // An earlier item of the thread covers it already; the address alone keeps it out from now on.
     return candidate.fresh.length > 0 && existing.length === 0 ? closeAutoThread(store, candidate) : 'alreadyKnown'
@@ -641,11 +648,13 @@ export async function ingestMentions(deps: IngestDeps, options: IngestOptions): 
     logEvent(store, { kind: 'system', type: 'threads_cut', payload: { cut: summary.cutThreads, limit } })
   }
 
+  const autoMessages = autoMessagesOf(store)
   for (const candidate of threads) {
     const { thread } = candidate
     try {
       const outcome = await ingestThread(deps, candidate, {
         includeBots: options.includeBots ?? false,
+        autoMessages,
         dryRun: options.dryRun,
       })
       summary[outcome] += 1

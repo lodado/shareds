@@ -17,6 +17,13 @@ const PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/
 // A repository's pre-push hook may run its whole test suite (about 6 minutes in one of them), so the push gets room.
 const PUSH_TIMEOUT_MS = 900_000
 
+// Git without the repository's hooks: in a pull request somebody else wrote, a hook is code from that pull request.
+export const NO_HOOKS: Readonly<Record<string, string>> = {
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'core.hooksPath',
+  GIT_CONFIG_VALUE_0: '/dev/null',
+}
+
 // `base` is the ref the pull request goes into. A pre-push hook cannot infer that on a branch's first push, and some
 // repositories stop the push until it is named in TEST_BASE, so it is always passed along.
 export async function pushBranch(run: Run, worktreePath: string, branch: string, base: string): Promise<void> {
@@ -24,6 +31,22 @@ export async function pushBranch(run: Run, worktreePath: string, branch: string,
     timeoutMs: PUSH_TIMEOUT_MS,
     env: { TEST_BASE: base },
   })
+}
+
+// Pushes exactly the commit that was checked, whatever the branch points to by now, with the repository's hooks off.
+export async function pushCheckedCommit(
+  run: Run,
+  worktreePath: string,
+  commit: string,
+  branch: string,
+  base: string,
+): Promise<void> {
+  await run('git', ['-C', worktreePath, 'push', 'origin', `${commit}:refs/heads/${branch}`], {
+    timeoutMs: PUSH_TIMEOUT_MS,
+    env: { ...NO_HOOKS, TEST_BASE: base },
+  })
+  // So the cleanup can tell that nothing in the worktree is unpushed.
+  await run('git', ['-C', worktreePath, 'branch', `--set-upstream-to=origin/${branch}`, branch])
 }
 
 export interface PrInput {
@@ -144,13 +167,6 @@ export async function readLogin(run: Run): Promise<string> {
   const login = stdout.trim()
   if (!LOGIN.test(login)) throw new Error('gh api user did not print a login')
   return login
-}
-
-// Git without the repository's hooks: in a pull request somebody else wrote, a hook is code from that pull request.
-export const NO_HOOKS: Readonly<Record<string, string>> = {
-  GIT_CONFIG_COUNT: '1',
-  GIT_CONFIG_KEY_0: 'core.hooksPath',
-  GIT_CONFIG_VALUE_0: '/dev/null',
 }
 
 // Pushes the reviewed fixes onto the branch of somebody else's pull request, with its hooks off (CI checks the push).

@@ -6,6 +6,7 @@ import type { ItemRepositoryPort } from '../ports/item-repository.ts'
 import type { Store } from '../store/store.ts'
 import {
   applyEvent,
+  closeTaggedTwins,
   countAutoItemsSince,
   createItems,
   itemKeyOf,
@@ -15,7 +16,8 @@ import {
   setAutoMeta,
 } from '../store/store.ts'
 
-const FINISHED: ReadonlySet<Stage> = new Set(['merged', 'skipped', 'declined'])
+// The stages an auto item is in before its pull request.
+const BEFORE_PR: ReadonlySet<Stage> = new Set(['ingested', 'notified', 'planning', 'planned', 'implementing'])
 
 export function createSqliteItemRepository(store: Store): ItemRepositoryPort {
   return {
@@ -27,13 +29,15 @@ export function createSqliteItemRepository(store: Store): ItemRepositoryPort {
       const key = itemKeyOf(item.sourceKey, item.repo)
       // Policy: outside work waits for the owner's approval unless the owner chose beforehand to skip it (auto items).
       applyEvent(store, key, { type: 'triage', handled: triage.handled, confident: triage.confident === true })
+      const { slackThread, slackTs } = item.meta.auto ?? {}
+      if (slackThread !== undefined && slackTs !== undefined) closeTaggedTwins(store, { slackThread, slackTs })
       return key
     },
     autoItemsSince: (since) => countAutoItemsSince(store, since),
     autoItemsWithoutSlack: () =>
       listAutoItems(store).flatMap((item) => {
         const { auto } = item.meta
-        if (auto === undefined || auto.slackTs !== undefined || FINISHED.has(item.stage)) return []
+        if (auto === undefined || auto.slackTs !== undefined || !BEFORE_PR.has(item.stage)) return []
         return [{ itemKey: item.key, issueKey: auto.issueKey }]
       }),
     setSlackAddress: (itemKey, address) => {

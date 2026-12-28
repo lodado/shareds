@@ -23,6 +23,7 @@ import {
   AgentStoppedInTab,
   claudeArgs,
   parseStreamOutput,
+  setupFlags,
   switchedSession,
 } from './claude.ts'
 
@@ -124,12 +125,8 @@ fi
 }
 
 // The owner goes on with the protections the run had: a run without the owner's setup also loaded none of the
-// repository's (a pull request's own `.claude/` settings or hooks), so the session opens in safe mode again.
-const resumeArgs = (call: AgentCall): string[] => [
-  '--resume',
-  call.sessionId,
-  ...(call.ownSetup === true ? [] : ['--safe-mode']),
-]
+// repository's (a pull request's own `.claude/` settings or hooks), so the session opens with the same limits again.
+const resumeArgs = (call: AgentCall): string[] => ['--resume', call.sessionId, ...setupFlags(call)]
 
 export interface TabAgentDeps {
   run: Run

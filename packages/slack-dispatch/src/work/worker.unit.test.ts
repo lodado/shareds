@@ -2,7 +2,7 @@ import type { Agent, AgentCall, AgentResult } from '../agent/claude'
 import type { Run } from '../exec/exec'
 import type { PrState } from '../github/github'
 import type { ItemEvent } from '../machine/machine'
-import type { IssueComment, IssueTrackerPort } from '../ports/issue-tracker'
+import type { Issue, IssueComment, IssueTrackerPort } from '../ports/issue-tracker'
 import type { QaInput, QaOutcome } from '../qa/qa'
 import type { PrInfo, ReviewGate, ReviewMeta } from '../review/review'
 import type { ItemMeta, Store } from '../store/store'
@@ -84,6 +84,8 @@ interface Rig {
   worker: ReturnType<typeof createWorker>
   calls: AgentCall[]
   commands: string[]
+  // The extra environment of each command, by its line.
+  envs: Map<string, Readonly<Record<string, string>>>
   posted: { text: string; blocks: readonly unknown[] | undefined; channel: string; threadTs: string | undefined }[]
   qaInputs: QaInput[]
   // Every command and agent call, in the order they happened.
@@ -147,6 +149,8 @@ interface RigOptions {
   issues?: { tracker: IssueTrackerPort; reporters: readonly string[] }
   // What the commits of the branch touched, as `git log --name-only` prints it.
   touched?: string
+  // The lines the commits added, as `git log -p` prints them.
+  patch?: string
 }
 
 // The pull request a review item is about, and the commit at its head.
@@ -177,6 +181,10 @@ const OPEN_PR: PrInfo = {
   body: 'please review',
 }
 
+// What `git log` prints of the commits: their files, or their lines.
+const logOutput = (line: string, options: RigOptions): string =>
+  line.includes('--name-only') ? options.touched ?? 'a.ts\n' : options.patch ?? '+const a = 1\n'
+
 // What the commands of orca, git and gh print in the rig, as far as the worker reads them.
 function commandOutput(line: string, args: readonly string[], options: RigOptions): string {
   if (line.includes('worktree create')) {
@@ -188,7 +196,7 @@ function commandOutput(line: string, args: readonly string[], options: RigOption
     const terminal = { handle: 'term_5b70a478-6623-408a-8919-d4eced9eb295', title: 'x' }
     return JSON.stringify({ result: { terminal } })
   }
-  if (line.includes('--name-only') && line.includes(' log ')) return options.touched ?? 'a.ts\n'
+  if (line.includes(' log ')) return logOutput(line, options)
   if (line.includes('merge-base')) return `${options.mergeBase ?? ''}\n`
   if (line.includes('symbolic-ref')) return `${options.branchNow ?? 'dispatch-a'}\n`
   if (line.includes('status --porcelain')) return options.dirty ? ' M a.ts\n' : ''
@@ -248,6 +256,7 @@ function rig(options: RigOptions = {}): Rig {
   opened.push(store)
   const calls: AgentCall[] = []
   const commands: string[] = []
+  const envs: Rig['envs'] = new Map()
   const posted: Rig['posted'] = []
   const qaInputs: QaInput[] = []
   const order: string[] = []
@@ -256,9 +265,10 @@ function rig(options: RigOptions = {}): Rig {
   const threadFocus: (readonly string[])[] = []
   const prAsks: string[] = []
   const github: string[] = []
-  const run: Run = (file, args) => {
+  const run: Run = (file, args, runOptions) => {
     const line = `${file} ${args.join(' ')}`
     commands.push(line)
+    envs.set(line, runOptions?.env ?? {})
     order.push(line)
     if (options.onCommand !== undefined && line.includes(options.onCommand.includes)) options.onCommand.run(line)
     if (options.failCommand !== undefined && line.includes(options.failCommand)) {
@@ -266,6 +276,9 @@ function rig(options: RigOptions = {}): Rig {
     }
     if (options.noUpstream === true && line.includes('@{upstream}')) {
       return Promise.reject(new CommandError(file, 128, 'no upstream configured'))
+    }
+    if (line.includes('rev-parse --verify refs/heads/')) {
+      return Promise.resolve({ stdout: `${FIXED_HEAD}\n`, stderr: '' })
     }
     if (line.includes('rev-parse HEAD')) {
       const fixed = options.noCommit !== true && calls.some((call) => call.mode === 'build')
@@ -328,6 +341,7 @@ function rig(options: RigOptions = {}): Rig {
     worker,
     calls,
     commands,
+    envs,
     order,
     posted,
     qaInputs,
@@ -2223,6 +2237,8 @@ describe('worker as an approved review waiting in pr_open', () => {
 })
 
 const REPORTER = 'acc-reporter'
+const TICKET_URL = 'https://x.atlassian.net/browse/PROJ-123'
+const SLACK_URL = 'https://acme.slack.com/archives/C042/p1700000000123456'
 const MINUTE = 60_000
 const PR_COMMENT = `수정 PR을 올렸습니다: ${PR_URL}. 아직 머지 전입니다.`
 
@@ -2230,11 +2246,14 @@ interface FakeIssues {
   issues: { tracker: IssueTrackerPort; reporters: readonly string[] }
   comments: IssueComment[]
   added: string[]
+  // What the ticket says now, over how it was made.
+  now: Partial<Issue>
 }
 
 function fakeIssues(addComment?: () => Promise<void>): FakeIssues {
   const comments: IssueComment[] = []
   const added: string[] = []
+  const now: Partial<Issue> = {}
   const tracker: IssueTrackerPort = {
     assignedToMe: () => Promise.resolve([]),
     findIssue: (key) =>
@@ -2248,18 +2267,30 @@ function fakeIssues(addComment?: () => Promise<void>): FakeIssues {
         url: `https://x.atlassian.net/browse/${key}`,
         updatedAt: new Date(0),
         reporterId: REPORTER,
+        creatorId: REPORTER,
+        assigneeId: 'acc-owner',
+        done: false,
         createdAt: new Date(0),
+        ...now,
       }),
     commentsOf: () => Promise.resolve([...comments]),
     addComment: async (key, text) => {
       await addComment?.()
       added.push(`${key} ${text}`)
     },
+    changelogOf: () => Promise.resolve([]),
+    myAccountId: () => Promise.resolve('acc-owner'),
   }
-  return { issues: { tracker, reporters: [REPORTER] }, comments, added }
+  return { issues: { tracker, reporters: [REPORTER] }, comments, added, now }
 }
 
-const reply = (id: string): IssueComment => ({ id, authorId: REPORTER, text: 'more', createdAt: new Date(0) })
+const reply = (id: string): IssueComment => ({
+  id,
+  authorId: REPORTER,
+  updateAuthorId: REPORTER,
+  text: 'more',
+  createdAt: new Date(0),
+})
 
 function autoItem(store: Store, ageMs = 10 * MINUTE, slack = true): string {
   return createSqliteItemRepository(store).createTriaged(
@@ -2272,7 +2303,7 @@ function autoItem(store: Store, ageMs = 10 * MINUTE, slack = true): string {
         auto: {
           issueKey: 'PROJ-123',
           createdAt: new Date(clock.now - ageMs).toISOString(),
-          ...(slack ? { slackThread: 'C042:1699999999.000100', slackTs: '1700000000.123456' } : {}),
+          ...(slack ? { slackThread: 'C042:1699999999.000100', slackTs: '1700000000.123456', slackUrl: SLACK_URL } : {}),
         },
       },
     },
@@ -2291,6 +2322,9 @@ function autoRig(verdict = 'VERDICT: BUILD', options: RigOptions = {}, fake = fa
   })
   return { r, fake }
 }
+
+const prCard = (r: Rig): string =>
+  JSON.stringify(r.posted.find((message) => message.text.startsWith('PR 준비됨'))?.blocks ?? [])
 
 const outside = (r: Rig) => r.posted.filter((message) => message.channel !== 'D1')
 
@@ -2317,6 +2351,7 @@ describe('worker as a ticket handled without a click', () => {
     await deliver(r)
     expect(stageOf(r.store, key)).toBe('pr_open')
     expect(r.posted.filter((message) => message.channel === 'D1').map((message) => message.text)).toStrictEqual([
+      '바로 구현 시작: web-app',
       'PR 준비됨: web-app',
     ])
     expect(r.calls[0]?.prompt).toContain('VERDICT:')
@@ -2374,6 +2409,202 @@ describe('worker as a ticket handled without a click', () => {
     expect(normal.calls[0]?.prompt).not.toContain('VERDICT')
   })
 
+  const published = (r: Rig) => r.commands.filter((line) => line.includes(' push ') || line.includes('pr create'))
+
+  it.each([
+    '.husky/pre-push\n',
+    'package.json\n',
+    'packages/a/package.json\n',
+    'pnpm-lock.yaml\n',
+    '.npmrc\n',
+    '.yarnrc.yml\n',
+    'pnpm-workspace.yaml\n',
+    '.gitlab-ci.yml\n',
+    'Dockerfile\n',
+    'vercel.json\n',
+    '.GitHub/workflows/ci.yml\n',
+  ])('to push nothing when a commit touched %j, and say a retry cannot help', async (touched) => {
+    const { r } = autoRig('VERDICT: BUILD', { touched })
+    const key = autoItem(r.store)
+    await deliver(r)
+    expect(stageOf(r.store, key)).toBe('failed')
+    expect(published(r)).toStrictEqual([])
+    expect(JSON.stringify(r.posted.at(-1)?.blocks)).toContain('다시 시도해도')
+    expect(buttonIds(r.posted.at(-1)?.blocks)).toStrictEqual([])
+  })
+
+  it('to check what is pushed against the commit the worktree started from, not a ref code could move', async () => {
+    const { r } = autoRig()
+    const key = autoItem(r.store)
+    await deliver(r)
+    expect(getItem(r.store, key)?.meta.auto?.baseSha).toBe(PR_HEAD)
+    const checks = r.commands.filter((line) => line.includes(' log '))
+    expect(checks.length).toBeGreaterThan(1)
+    for (const line of checks) {
+      expect(line).toContain('--no-replace-objects')
+      expect(line).toContain(`${PR_HEAD}..${FIXED_HEAD}`)
+    }
+    expect(r.commands.find((line) => line.includes(' push '))).toContain(`${FIXED_HEAD}:refs/heads/`)
+  })
+
+  it('to push nothing when the commit the worktree started from is not known', async () => {
+    const { r } = autoRig()
+    const key = autoItem(r.store)
+    await settle(r)
+    r.store.db.prepare("UPDATE items SET meta = json_remove(meta, '$.auto.baseSha') WHERE key = ?").run(key)
+    await settle(r)
+    expect(stageOf(r.store, key)).toBe('failed')
+    expect(published(r)).toStrictEqual([])
+  })
+
+  it('to push with the repository hooks off and build without them', async () => {
+    const { r } = autoRig()
+    autoItem(r.store)
+    await deliver(r)
+    const push = r.commands.find((line) => line.includes(' push ')) ?? ''
+    expect(r.envs.get(push)).toMatchObject(NO_HOOKS)
+    expect(r.calls[1]?.env).toStrictEqual(NO_HOOKS)
+  })
+
+  it.each([
+    ['an AWS access key', `AKIA${'A'.repeat(16)}`],
+    ['a private key block', `-----BEGIN RSA ${'PRIVATE'} KEY-----`],
+    ['a JWT', ['eyJhbGciOiJ9', 'eyJzdWIiOiJ9', 'c2lnbmF0dXJl'].join('.')],
+    ['an Atlassian API token', `ATATT3${'x'.repeat(30)}`],
+    ['a GitHub token', `ghp_${'a'.repeat(36)}`],
+  ])('to push nothing when a commit added %s, without repeating it', async (_name, secret) => {
+    const { r } = autoRig('VERDICT: BUILD', { patch: `+const key = '${secret}'\n` })
+    const key = autoItem(r.store)
+    await deliver(r)
+    expect(stageOf(r.store, key)).toBe('failed')
+    expect(published(r)).toStrictEqual([])
+    expect(JSON.stringify([r.posted, listEvents(r.store)])).not.toContain(secret)
+  })
+
+  it('to push when a secret was only removed', async () => {
+    const { r } = autoRig('VERDICT: BUILD', { patch: `-AKIA${'A'.repeat(16)}\n+fine\n` })
+    const key = autoItem(r.store)
+    await deliver(r)
+    expect(stageOf(r.store, key)).toBe('pr_open')
+  })
+
+  it('to put no plan, report or QA output in the pull request, and all of it on the card', async () => {
+    const { r } = autoRig('VERDICT: BUILD', {
+      agent: (call) =>
+        Promise.resolve(ok(call.mode === 'plan' ? 'PLANWORDS\nVERDICT: BUILD' : 'REPORTWORDS\nRESULT: PASS')),
+      qa: () =>
+        Promise.resolve({ status: 'failed', reason: 'QAREASON', report: 'QAREPORT', shots: 1, costUsd: 0 }),
+    })
+    autoItem(r.store)
+    await deliver(r)
+    const created = r.commands.find((line) => line.startsWith('gh pr create')) ?? ''
+    expect(created).toContain('PROJ-123')
+    expect(created).toContain('https://x.atlassian.net/browse/PROJ-123')
+    expect(created).toContain('Visual QA 실패')
+    expect(created).not.toMatch(/PLANWORDS|REPORTWORDS|QAREASON|QAREPORT/)
+    const card = prCard(r)
+    for (const words of ['PLANWORDS', 'REPORTWORDS', 'QAREASON', 'QAREPORT']) expect(card).toContain(words)
+    expect(r.qaInputs[0]?.unreviewed).toBe(true)
+  })
+
+  it('to build from a prompt that says nobody reviewed the plan', async () => {
+    const { r } = autoRig()
+    autoItem(r.store)
+    await deliver(r)
+    expect(r.calls[1]?.prompt).toContain('Nobody reviewed')
+    expect(r.calls[1]?.prompt).not.toContain('approved your plan')
+  })
+
+  it('to treat a damaged auto mark as auto: failed, no agent, never the owner setup', async () => {
+    const r = rig()
+    const key = item(r.store, 'web-app', TO_PLANNING)
+    r.store.db.prepare("UPDATE items SET meta = json_set(meta, '$.auto', json('{\"issueKey\":1}')) WHERE key = ?").run(key)
+    await settle(r)
+    expect(stageOf(r.store, key)).toBe('failed')
+    expect(r.calls).toStrictEqual([])
+    expect(spentOnItem(r.store, key)).toBe(0)
+  })
+
+  it.each<[string, Partial<Issue>]>([
+    ['somebody else created it', { creatorId: 'acc-other' }],
+    ['it was given to somebody else', { assigneeId: 'acc-other' }],
+    ['it is done', { done: true }],
+  ])('to make no plan and charge nothing when %s', async (_name, patch) => {
+    const { r, fake } = autoRig()
+    const key = autoItem(r.store)
+    Object.assign(fake.now, patch)
+    await settle(r)
+    expect(stageOf(r.store, key)).toBe('failed')
+    expect([r.calls.length, spentOnItem(r.store, key), outside(r).length]).toStrictEqual([0, 0, 0])
+  })
+
+  it.each<[string, Partial<Issue>]>([
+    ['it was given to somebody else', { assigneeId: 'acc-other' }],
+    ['it is done', { done: true }],
+  ])('to push nothing when %s while it was built', async (_name, patch) => {
+    const { r, fake } = autoRig()
+    const key = autoItem(r.store)
+    await settle(r)
+    Object.assign(fake.now, patch)
+    await settle(r)
+    expect(stageOf(r.store, key)).toBe('failed')
+    expect(published(r)).toStrictEqual([])
+    expect(outside(r)).toStrictEqual([])
+    expect(fake.added).toStrictEqual([])
+  })
+
+  it('to show the verdict on the card and keep its line out of the stored plan', async () => {
+    const { r } = autoRig('VERDICT: NOT_A_BUG by design')
+    const key = autoItem(r.store)
+    await settle(r)
+    expect(getWorkspace(r.store, key)?.plan).toBe('the plan')
+    expect(JSON.stringify(r.posted[0]?.blocks?.[2])).toContain('NOT_A_BUG by design')
+  })
+
+  // An item as after a crash between the move to pr_open and the comments.
+  const inPrOpen = async (events: readonly string[] = []) => {
+    const made = autoRig()
+    const key = autoItem(made.r.store)
+    await settle(made.r)
+    setPrUrl(made.r.store, key, PR_URL)
+    applyEvent(made.r.store, key, { type: 'built', ok: true })
+    for (const type of events) logEvent(made.r.store, { itemKey: key, kind: 'system', type, payload: {} })
+    return { ...made, key }
+  }
+
+  it('to send on a later tick the comments a crash kept from being sent, once', async () => {
+    const { r, fake } = await inPrOpen()
+    await settle(r)
+    await settle(r)
+    expect(fake.added).toStrictEqual([`PROJ-123 ${PR_COMMENT}`])
+    expect(outside(r)).toHaveLength(1)
+  })
+
+  it.each(['uncertain', 'failed', 'attempting'])('to send no Jira comment logged as %s', async (state) => {
+    const { r, fake, key } = await inPrOpen([`auto_jira_comment_${state}`])
+    await settle(r)
+    await settle(r)
+    expect(fake.added).toStrictEqual([])
+    expect(outside(r)).toHaveLength(1)
+    const told = r.posted.filter((message) => message.channel === 'D1' && message.text.includes('Jira'))
+    expect(told).toHaveLength(state === 'attempting' ? 1 : 0)
+    expect(listEvents(r.store, { itemKey: key }).map((event) => event.type)).toContain(`auto_jira_comment_${state === 'attempting' ? 'uncertain' : state}`)
+  })
+
+  it('to log that it is about to send before it sends', async () => {
+    const logged: string[] = []
+    let store: Store | undefined
+    const fake = fakeIssues(() => {
+      logged.push(...(store === undefined ? [] : listEvents(store).map((event) => event.type)))
+      return Promise.resolve()
+    })
+    const { r } = autoRig('VERDICT: BUILD', {}, fake)
+    store = r.store
+    autoItem(r.store)
+    await deliver(r)
+    expect(logged).toContain('auto_jira_comment_attempting')
+  })
+
   it.each(['.github/workflows/ci.yml\n', 'a.ts\n".github/x.yml"\n'])(
     'to push nothing and fail when a commit touched %j',
     async (touched) => {
@@ -2382,7 +2613,7 @@ describe('worker as a ticket handled without a click', () => {
       await deliver(r)
       expect(stageOf(r.store, key)).toBe('failed')
       expect(r.commands.filter((line) => line.includes(' push ') || line.includes('pr create'))).toStrictEqual([])
-      expect(r.posted.map((message) => message.text)).toStrictEqual(['실패: web-app'])
+      expect(r.posted.map((message) => message.text)).toStrictEqual(['바로 구현 시작: web-app', '실패: web-app'])
       expect(fake.added).toStrictEqual([])
     },
   )
@@ -2414,11 +2645,12 @@ describe('worker as a ticket handled without a click', () => {
     expect(outside(r)).toStrictEqual([])
   })
 
-  it('to reply in Slack although Jira failed, and tell the owner once without sending again', async () => {
+  it('to reply in Slack although Jira failed, and tell the owner once', async () => {
     const fake = fakeIssues(() => Promise.reject(new CommentUncertain()))
     const { r } = autoRig('VERDICT: BUILD', {}, fake)
     const key = autoItem(r.store)
     await deliver(r)
+    await settle(r)
     expect(outside(r)).toHaveLength(1)
     expect(r.posted.filter((message) => message.text.includes('Jira'))).toMatchObject([{ channel: 'D1' }])
     expect(listEvents(r.store, { itemKey: key }).map((event) => event.type)).toContain('auto_jira_comment_uncertain')
@@ -2442,7 +2674,7 @@ describe('worker as a ticket handled without a click', () => {
     expect(getItem(r.store, key)?.meta.auto?.lastCommentId).toBe('10')
     fake.comments.push(reply('11'))
     await settle(r)
-    expect(JSON.stringify(r.posted[0]?.blocks)).toContain('새 코멘트')
+    expect(prCard(r)).toContain('새 코멘트')
   })
 
   it('to say nothing of comments when none came since the plan', async () => {
@@ -2451,7 +2683,7 @@ describe('worker as a ticket handled without a click', () => {
     const { r } = autoRig('VERDICT: BUILD', {}, fake)
     autoItem(r.store)
     await deliver(r)
-    expect(JSON.stringify(r.posted[0]?.blocks)).not.toContain('새 코멘트')
+    expect(prCard(r)).not.toContain('새 코멘트')
   })
 
   it('to be failed, never planned on an empty text, without the tracker', async () => {
@@ -2460,5 +2692,57 @@ describe('worker as a ticket handled without a click', () => {
     await settle(r)
     expect(stageOf(r.store, key)).toBe('failed')
     expect(r.calls).toStrictEqual([])
+  })
+})
+
+describe('worker as the owner who is told what is done on a ticket', () => {
+  const cards = (r: Rig, title: string) => r.posted.filter((message) => message.text.startsWith(title))
+  const shown = (message: Rig['posted'][number] | undefined) => JSON.stringify(message?.blocks)
+
+  it('to send one start card for an approved build, with the ticket, the thread and a stop button', async () => {
+    const { r } = autoRig()
+    autoItem(r.store)
+    await deliver(r)
+    await settle(r)
+    const start = cards(r, '바로 구현 시작')
+    expect(start).toHaveLength(1)
+    expect(start[0]?.channel).toBe('D1')
+    for (const words of [TICKET_URL, SLACK_URL, 'the plan', '/wt/']) expect(shown(start[0])).toContain(words)
+    expect(buttonIds(start[0]?.blocks)).toStrictEqual([expect.stringContaining('item.reject')])
+    expect(shown(cards(r, 'PR 준비됨')[0])).toContain(TICKET_URL)
+    expect(shown(cards(r, 'PR 준비됨')[0])).toContain(PR_URL)
+  })
+
+  it('to build although the start card could not be sent', async () => {
+    const { r } = autoRig('VERDICT: BUILD', {
+      onPost: {
+        index: 0,
+        run: () => {
+          throw new Error('slack is down')
+        },
+      },
+    })
+    const key = autoItem(r.store)
+    await deliver(r)
+    expect(stageOf(r.store, key)).toBe('pr_open')
+    expect(listEvents(r.store, { itemKey: key }).map((event) => event.type)).toContain('notify_failed')
+  })
+
+  it('to name the ticket on the plan card and the failed card', async () => {
+    const { r } = autoRig('VERDICT: UNCLEAR')
+    autoItem(r.store)
+    await settle(r)
+    expect(shown(r.posted[0])).toContain(TICKET_URL)
+    const failing = autoRig('VERDICT: BUILD', { dirty: true })
+    autoItem(failing.r.store)
+    await deliver(failing.r)
+    expect(shown(cards(failing.r, '실패')[0])).toContain(TICKET_URL)
+  })
+
+  it('to send no start card for a normal item', async () => {
+    const r = rig({ agent: pass })
+    approved(r)
+    await settle(r)
+    expect(cards(r, '바로 구현 시작')).toStrictEqual([])
   })
 })

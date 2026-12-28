@@ -68,7 +68,30 @@ export const shownPlan = (plan: string): string => fitEscaped(plan, SECTION_TEXT
 
 export const shownReport = (report: string): string => fitEscaped(report, REPORT_LIMIT)
 
+// The ticket an auto item is about: every card of one names it, so the owner knows which work a message is about.
+export interface TicketRef {
+  // Its key and title.
+  title: string
+  url: string
+  // The Slack thread the ticket links, when known.
+  threadUrl?: string
+}
+
+const LINKABLE = /^https:\/\/[^\s<>|]+$/
+
+function ticketBlocks(ticket: TicketRef | undefined): Block[] {
+  if (ticket === undefined) return []
+  const title = escapeMrkdwn(clip(ticket.title, TITLE_LIMIT * 2)).replaceAll('|', '¦')
+  const link = LINKABLE.test(ticket.url) ? `<${ticket.url}|${title}>` : title
+  const thread =
+    ticket.threadUrl !== undefined && LINKABLE.test(ticket.threadUrl) ? ` · <${ticket.threadUrl}|Slack 쓰레드>` : ''
+  return [section(`${link}${thread}`)]
+}
+
 export interface PlanCardInput {
+  ticket?: TicketRef
+  // Why the plan waits, shown above it so a long plan cannot push it out of sight.
+  verdict?: string
   itemKey: string
   cardId: number
   repo: string
@@ -78,10 +101,12 @@ export interface PlanCardInput {
 
 export function buildPlanCard(input: PlanCardInput): DigestMessage {
   const title = `플랜: ${clip(input.repo, TITLE_LIMIT)}`
-  const source = sourceLink(input.threadUrl)
+  const source = input.ticket === undefined ? sourceLink(input.threadUrl) : ''
+  const verdict = input.verdict === undefined ? '' : `*판정: ${escapeMrkdwn(clip(input.verdict, 300))}*\n`
   const blocks: Block[] = [
     { type: 'header', text: { type: 'plain_text', text: title } },
-    section(escapeMrkdwn(shownPlan(input.plan))),
+    ...ticketBlocks(input.ticket),
+    section(`${verdict}${escapeMrkdwn(fitEscaped(input.plan, SECTION_TEXT_LIMIT - verdict.length))}`),
     section(REVISE_HINT),
     {
       type: 'actions',
@@ -97,6 +122,7 @@ export function buildPlanCard(input: PlanCardInput): DigestMessage {
 }
 
 export interface DirectStartCardInput {
+  ticket?: TicketRef
   itemKey: string
   cardId: number
   repo: string
@@ -113,10 +139,11 @@ const PROGRESS_HINT = '진행 상황이 궁금하면 이 메시지의 스레드�
 // A build that starts without a plan step has no plan card, and so no button to stop it: this card has one.
 export function buildDirectStartCard(input: DirectStartCardInput): DigestMessage {
   const title = `바로 구현 시작: ${clip(input.repo, TITLE_LIMIT)}`
-  const source = sourceLink(input.threadUrl)
+  const source = input.ticket === undefined ? sourceLink(input.threadUrl) : ''
   const where = `작업 위치: \`${input.path.replaceAll('`', "'")}\`\n브랜치: \`${input.branch.replaceAll('`', "'")}\``
   const blocks: Block[] = [
     { type: 'header', text: { type: 'plain_text', text: title } },
+    ...ticketBlocks(input.ticket),
     section(escapeMrkdwn(shownPlan(input.plan))),
     context(`${where}\n${PROGRESS_HINT}`),
     {
@@ -130,6 +157,9 @@ export function buildDirectStartCard(input: DirectStartCardInput): DigestMessage
 }
 
 export interface PrCardInput {
+  ticket?: TicketRef
+  // More to read than the report, such as what a pull request of an auto item leaves out.
+  details?: readonly { heading: string; text: string }[]
   itemKey: string
   repo: string
   // The pull request, or null when the worker was told not to open one and only committed locally.
@@ -165,7 +195,9 @@ export function buildPrCard(input: PrCardInput): DigestMessage {
   const body = prCardBody(input)
   const blocks: Block[] = [
     { type: 'header', text: { type: 'plain_text', text: title } },
+    ...ticketBlocks(input.ticket),
     section(`${body.head}\n${escapeMrkdwn(shownReport(input.report))}`),
+    ...(input.details ?? []).map(({ heading, text }) => section(`*${heading}*\n${escapeMrkdwn(shownReport(text))}`)),
     { type: 'actions', block_id: `pr:${input.itemKey}`.slice(0, 255), elements: body.buttons },
     context(input.notice === undefined ? body.note : `${input.notice}\n${body.note}`),
   ]
@@ -173,6 +205,9 @@ export function buildPrCard(input: PrCardInput): DigestMessage {
 }
 
 export interface FailedCardInput {
+  ticket?: TicketRef
+  // Set when another try would end the same way, so no button is offered.
+  retryCannotHelp?: boolean
   itemKey: string
   repo: string
   reason: string
@@ -185,9 +220,12 @@ export function buildFailedCard(input: FailedCardInput): DigestMessage {
   const title = `실패: ${clip(input.repo, TITLE_LIMIT)}`
   const blocks: Block[] = [
     { type: 'header', text: { type: 'plain_text', text: title } },
+    ...ticketBlocks(input.ticket),
     section(escapeMrkdwn(fitEscaped(input.reason, SECTION_TEXT_LIMIT))),
   ]
-  if (input.canRetry) {
+  if (input.retryCannotHelp === true) {
+    blocks.push(context('다시 시도해도 결과가 같아서 버튼이 없어요. 워크트리에서 직접 확인해 주세요.'))
+  } else if (input.canRetry) {
     blocks.push({
       type: 'actions',
       block_id: `failed:${input.itemKey}`.slice(0, 255),

@@ -170,7 +170,7 @@ const toolNames = (tools: readonly string[]): string[] => [
 // commands except the ones named by `--tools`, and keeps the file tools inside the working folder. The owner's own
 // settings matter here: `allow: ["Bash"]` in them made every command run despite the exact list below, in safe mode too
 // (checked live, 2026-10-23). The runs that need the owner's skills ask for `ownSetup` and give that protection up.
-const setupFlags = (call: AgentCall): string[] =>
+export const setupFlags = (call: AgentCall): string[] =>
   call.ownSetup === true ? [] : ['--safe-mode', '--restricted', '--tools', toolNames(MODE_TOOLS[call.mode]).join(',')]
 
 // `stream-json` prints every message as it comes, one JSON object a line, and ends with the same result object.
