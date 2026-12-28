@@ -16,6 +16,7 @@
     "proofs:run": "node scripts/gen-proofs.mjs run",
     "start": "node --env-file-if-exists=.env --no-warnings scripts/dispatch.ts",
     "dry-run": "node --env-file-if-exists=.env --no-warnings scripts/dry-run.ts",
+    "retag": "node --env-file-if-exists=.env --no-warnings scripts/retag.ts",
     "service:install": "node --no-warnings scripts/service.ts install",
     "service:uninstall": "node --no-warnings scripts/service.ts uninstall",
     "service:status": "node --no-warnings scripts/service.ts status",

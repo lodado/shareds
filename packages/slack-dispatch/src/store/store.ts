@@ -77,6 +77,9 @@ export interface AutoMeta {
   baseSha?: string
   // The newest comment of the reporter that the plan was made from.
   lastCommentId?: string
+  // Set when a new Slack tag started the item for a ticket that existed already; `text` is that one message. The
+  // Slack fields above are then the tag's.
+  recheck?: { text: string }
 }
 
 export interface PrLink {
@@ -168,8 +171,13 @@ const errorMessage = (error: unknown): string => (error instanceof Error ? error
 // A key is `thread#repo`; neither part may contain the separator, or two different pairs could share a key.
 export const itemKeyOf = (threadKey: string, repo: string): string => `${threadKey}#${repo}`
 
+// A call, so that the type checker does not take the answer of one moment for the next.
+const isOpen = (store: Store): boolean => store.db.isTransaction
+
 // BEGIN IMMEDIATE takes the write lock up front, so two writers never interleave inside one item's change.
+// Work started inside another transaction joins it, so several writes can be made to stand or fall together.
 export function inTransaction<T>(store: Store, work: () => T): T {
+  if (isOpen(store)) return work()
   store.db.exec('BEGIN IMMEDIATE')
   try {
     const result = work()
@@ -177,7 +185,7 @@ export function inTransaction<T>(store: Store, work: () => T): T {
     return result
   } catch (error) {
     // SQLite rolls some failures back by itself; ROLLBACK would then fail and hide the real error.
-    if (store.db.isTransaction) store.db.exec('ROLLBACK')
+    if (isOpen(store)) store.db.exec('ROLLBACK')
     throw error
   }
 }
@@ -393,9 +401,12 @@ function readAutoMeta(value: unknown): AutoMeta | undefined {
   const lastCommentId = matching(value.lastCommentId, /^\d+$/)
   const slackUrl = matching(value.slackUrl, /^https:\/\/[\w.-]+\.slack\.com\/archives\/[^\s<>|]+$/)
   const baseSha = matching(value.baseSha, /^[0-9a-f]{40,64}$/)
+  const recheck =
+    isRecord(value.recheck) && typeof value.recheck.text === 'string' ? { text: value.recheck.text } : undefined
   return {
     issueKey,
     createdAt,
+    ...(recheck === undefined ? {} : { recheck }),
     ...(slackThread === undefined || slackTs === undefined ? {} : { slackThread, slackTs }),
     ...(slackUrl === undefined ? {} : { slackUrl }),
     ...(baseSha === undefined ? {} : { baseSha }),
@@ -697,7 +708,8 @@ export function itemsOfThread(store: Store, threadKey: string): ItemRow[] {
 }
 
 // The items of one Slack thread: the first one made from it (`slack:<channel>:<thread>`) and the ones made later when
-// somebody tagged the owner there again (`slack:<channel>:<thread>:<tag ts>`).
+// somebody tagged the owner there again (`slack:<channel>:<thread>:<tag ts>`). A ticket's keys have the same shape
+// (`jira:<key>` and `jira:<key>:<tag ts>`), so the same read gives the items of a ticket.
 export function itemsOfSlackThread(store: Store, baseKey: string): ItemRow[] {
   const prefix = `${baseKey}:`
   return store.db

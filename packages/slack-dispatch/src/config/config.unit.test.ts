@@ -52,6 +52,7 @@ describe('loadConfig as the places the bot keeps its state', () => {
       jiraAutoReporters: [],
       jiraAutoRepo: '',
       jiraAutoMaxPerDay: 10,
+      jiraAutoSlackUsers: [],
     })
   })
 
@@ -75,6 +76,7 @@ describe('loadConfig as the places the bot keeps its state', () => {
       jiraAutoReporters: [],
       jiraAutoRepo: '',
       jiraAutoMaxPerDay: 10,
+      jiraAutoSlackUsers: [],
     })
   })
 
@@ -258,5 +260,15 @@ describe('loadConfig as the tickets handled without a click', () => {
 
   it.each(['', 'x', '-1', '1.5'])('to be ten a day for the limit %j', (value) => {
     expect(loadConfig({ JIRA_AUTO_MAX_PER_DAY: value }, '/h').jiraAutoMaxPerDay).toBe(10)
+  })
+})
+
+describe('loadConfig as the Slack users whose new tags recheck a ticket', () => {
+  it('to be off by default and the listed user ids when set', () => {
+    expect(loadConfig({}, '/h').jiraAutoSlackUsers).toStrictEqual([])
+    expect(loadConfig({ JIRA_AUTO_SLACK_USERS: ' U_REPORTER, U_TWO ,' }, '/h').jiraAutoSlackUsers).toStrictEqual([
+      'U_REPORTER',
+      'U_TWO',
+    ])
   })
 })

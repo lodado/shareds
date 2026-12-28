@@ -1,12 +1,20 @@
 import type { Issue, IssueComment, IssueEdit, IssueTrackerPort } from '../ports/issue-tracker'
+import type { SlackMessage } from '../slack/client'
 import type { Store } from '../store/store'
 import { Buffer } from 'node:buffer'
 import { afterEach, describe, expect, it } from 'vitest'
 import { adfToText, assignedJql, createJiraIssueTracker, parseIssue } from '../infra/jira'
 import { createSqliteItemRepository } from '../infra/sqlite-item-repository'
 import { CommentUncertain } from '../ports/issue-tracker'
-import { closeStore, getItem, listEvents, openStore, pendingForDigest } from '../store/store'
-import { ingestIssues, issueSourceKey, loadIssueText, parseIssueSourceKey, readAutoIssue } from './ingest-issues'
+import { closeStore, createItems, getItem, listEvents, openStore, pendingForDigest } from '../store/store'
+import {
+  ingestIssues,
+  issueSourceKey,
+  loadIssueText,
+  parseIssueSourceKey,
+  readAutoIssue,
+  recheckTag,
+} from './ingest-issues'
 
 const SINCE = new Date(2026, 9, 26, 0, 0)
 const opened: Store[] = []
@@ -175,7 +183,12 @@ const comment = (id: string, authorId: string, text: string): IssueComment => ({
 const reported = (key: string, overrides: Partial<Issue> = {}): Issue =>
   issue(key, { reporterId: REPORTER, creatorId: REPORTER, ...overrides })
 
-function autoSetup(issues: Issue[], comments: Record<string, IssueComment[]> = {}, maxPerDay = 10, edits: Record<string, IssueEdit[]> = {}) {
+function autoSetup(
+  issues: Issue[],
+  comments: Record<string, IssueComment[]> = {},
+  maxPerDay = 10,
+  edits: Record<string, IssueEdit[]> = {},
+) {
   const store = openStore(':memory:', { now: () => new Date(SINCE.getTime() + 3_600_000) })
   opened.push(store)
   const tracker = fakeTracker(issues, comments, edits)
@@ -278,10 +291,13 @@ describe('ingestIssues as tickets somebody else had a hand in', () => {
     expect(pendingForDigest(store)).toHaveLength(1)
   })
 
-  it.each(['summary', 'description', 'reporter'])('to go to the digest when an outsider changed its %s', async (field) => {
-    const edits = { 'PROJ-1': [{ authorId: 'acc-other', fields: [field] }] }
-    expect(await digestOnly([reported('PROJ-1')], edits)).toStrictEqual([undefined])
-  })
+  it.each(['summary', 'description', 'reporter'])(
+    'to go to the digest when an outsider changed its %s',
+    async (field) => {
+      const edits = { 'PROJ-1': [{ authorId: 'acc-other', fields: [field] }] }
+      expect(await digestOnly([reported('PROJ-1')], edits)).toStrictEqual([undefined])
+    },
+  )
 
   it('to stay auto when an outsider changed another field, or the reporter the description', async () => {
     const { store, deps } = autoSetup([reported('PROJ-1')], {}, 10, {
@@ -348,7 +364,10 @@ describe('jira adapter as what it takes to trust an issue', () => {
     expect([parsed?.creatorId, parsed?.assigneeId, parsed?.done]).toStrictEqual(['c', 'a', true])
     const body = { type: 'doc', content: [] }
     const { tracker } = adapter([
-      Response.json({ comments: [{ id: '1', author: { accountId: 'r' }, updateAuthor: { accountId: 'x' }, body }], total: 1 }),
+      Response.json({
+        comments: [{ id: '1', author: { accountId: 'r' }, updateAuthor: { accountId: 'x' }, body }],
+        total: 1,
+      }),
     ])
     expect((await tracker.commentsOf('PROJ-1'))[0]?.updateAuthorId).toBe('x')
   })
@@ -516,5 +535,193 @@ describe('jira adapter as the comments of an issue', () => {
       .catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(Error)
     expect(failure).not.toBeInstanceOf(CommentUncertain)
+  })
+})
+
+describe('a ticket tagged again in Slack', () => {
+  const NOW = new Date(2026, 9, 28, 12, 0)
+  const AT = {
+    channelId: 'C042',
+    threadTs: '1700000000.000100',
+    ts: '1700000005.000100',
+    permalink: 'https://acme.slack.com/archives/C042/p1700000005000100?thread_ts=1700000000.000100',
+  }
+  const said = (ts: string, text: string, overrides: Partial<SlackMessage> = {}): SlackMessage => ({
+    ts,
+    threadTs: AT.threadTs,
+    user: 'U_REPORTER',
+    text,
+    botId: null,
+    ...overrides,
+  })
+  const tagged = (overrides: Partial<SlackMessage> = {}): SlackMessage =>
+    said(AT.ts, '<@U_OWNER> PROJ-123 is still broken', overrides)
+  const mine = (overrides: Partial<Issue> = {}): Issue =>
+    issue('PROJ-123', { reporterId: 'acc-1', creatorId: 'acc-1', createdAt: new Date(0), ...overrides })
+
+  function rig(issues: Issue[] = [mine()], edits: Record<string, IssueEdit[]> = {}) {
+    const store = openStore(':memory:', { now: () => NOW })
+    opened.push(store)
+    const items = createSqliteItemRepository(store)
+    const thread: SlackMessage[] = [tagged(), said('1700000009.000100', '<@U_OWNER> PROJ-123 again')]
+    const reads: string[] = []
+    const deps = {
+      tracker: fakeTracker(issues, {}, edits),
+      items,
+      slack: {
+        threadReplies: (channelId: string, threadTs: string) => {
+          reads.push(`${channelId}:${threadTs}`)
+          return Promise.resolve([...thread])
+        },
+      },
+      ownerId: 'U_OWNER',
+      knownRepos: ['web-app'],
+      slackUsers: ['U_REPORTER'],
+      reporters: ['acc-1'],
+      repo: 'web-app',
+      maxPerDay: 10,
+      now: () => NOW,
+    }
+    return { store, items, thread, reads, deps }
+  }
+  const KEY = 'jira:PROJ-123:1700000005.000100#web-app'
+
+  it('to be a new auto item in planning, apart from the one of the ticket, with the tag kept', async () => {
+    const { store, deps } = rig()
+    expect(await recheckTag(deps, AT)).toStrictEqual({ kind: 'made', itemKey: KEY })
+    const item = getItem(store, KEY)
+    expect(item?.stage).toBe('planning')
+    expect(item?.meta.auto).toMatchObject({
+      issueKey: 'PROJ-123',
+      slackThread: 'C042:1700000000.000100',
+      slackTs: AT.ts,
+      slackUrl: AT.permalink,
+    })
+    expect(item?.meta.auto?.recheck?.text).toContain('PROJ-123 is still broken')
+    expect(parseIssueSourceKey(item?.threadKey ?? '')).toBe('PROJ-123')
+  })
+
+  it('to take the key from a link too, and the first ticket that passes', async () => {
+    const { thread, deps } = rig([issue('PROJ-9'), mine()])
+    thread[0] = tagged({ text: '<@U_OWNER> UTF-8, PROJ-9 and <https://x.atlassian.net/browse/PROJ-123>' })
+    expect(await recheckTag(deps, AT)).toMatchObject({ kind: 'made', itemKey: KEY })
+  })
+
+  it('to accept a ticket that is done', async () => {
+    const { deps } = rig([mine({ done: true })])
+    expect((await recheckTag(deps, AT)).kind).toBe('made')
+  })
+
+  it('to be the same item for the same tag', async () => {
+    const { deps } = rig()
+    await recheckTag(deps, AT)
+    expect(await recheckTag(deps, AT)).toStrictEqual({ kind: 'exists', itemKey: KEY })
+  })
+
+  it.each([
+    ['another Slack user', { user: 'U_OTHER' }, {}],
+    ['no author', { user: null }, {}],
+    ['a program', { botId: 'B1' }, {}],
+    ['a message that does not tag the owner', { text: 'PROJ-123 is still broken' }, {}],
+    ['a message that is gone', { ts: '1700000006.000100' }, {}],
+    ['no key', { text: '<@U_OWNER> still broken' }, {}],
+    ['another reporter', {}, { reporterId: 'acc-2' }],
+    ['another creator', {}, { creatorId: 'acc-2' }],
+    ['another assignee', {}, { assigneeId: 'acc-2' }],
+    ['a backend title', {}, { summary: '[BE] api' }],
+  ])('to make nothing for %s', async (_name, message, ticket) => {
+    const { store, thread, deps } = rig([mine(ticket)])
+    thread[0] = tagged(message)
+    expect((await recheckTag(deps, AT)).kind).toBe('refused')
+    expect(getItem(store, KEY)).toBeUndefined()
+  })
+
+  it('to read the whole thread when the address does not name it', async () => {
+    const { reads, deps } = rig()
+    expect((await recheckTag(deps, { ...AT, threadTs: AT.ts })).kind).toBe('made')
+    expect(reads).toStrictEqual([`C042:${AT.ts}`, `C042:${AT.threadTs}`])
+  })
+
+  it('to make nothing when the thread cannot be read', async () => {
+    const { deps } = rig()
+    const slack = { threadReplies: () => Promise.reject(new Error('not_in_channel')) }
+    expect((await recheckTag({ ...deps, slack }, AT)).kind).toBe('refused')
+  })
+
+  it('to make nothing once the owner replied after the tag', async () => {
+    const { thread, deps } = rig()
+    thread.push(said('1700000007.000100', 'on it', { user: 'U_OWNER' }))
+    expect((await recheckTag(deps, AT)).kind).toBe('refused')
+  })
+
+  it.each([
+    ['replied before the tag', said('1700000001.000100', 'on it', { user: 'U_OWNER' })],
+    ['tagged themselves after it', said('1700000007.000100', '<@U_OWNER> note', { user: 'U_OWNER' })],
+  ])('to still recheck when the owner %s', async (_name, message) => {
+    const { thread, deps } = rig()
+    thread.push(message)
+    expect((await recheckTag(deps, AT)).kind).toBe('made')
+  })
+
+  it.each(['planning', 'planned', 'implementing', 'pr_open'])(
+    'to wait while the item of the tagged thread is %s',
+    async (stage) => {
+      const { store, deps } = rig()
+      createItems(store, `slack:C042:${AT.threadTs}`, ['web-app'])
+      store.db.prepare('UPDATE items SET stage = ?').run(stage)
+      expect((await recheckTag(deps, AT)).kind).toBe('refused')
+    },
+  )
+
+  it('to leave no item behind when the triage fails, and make it the next time', async () => {
+    const { store, deps } = rig()
+    const prepare = store.db.prepare.bind(store.db)
+    store.db.prepare = (sql: string) => {
+      if (sql.startsWith('UPDATE items SET stage')) throw new Error('disk full')
+      return prepare(sql)
+    }
+    await expect(recheckTag(deps, AT)).rejects.toThrow()
+    store.db.prepare = prepare
+    expect(getItem(store, KEY)).toBeUndefined()
+    expect(await recheckTag(deps, AT)).toStrictEqual({ kind: 'made', itemKey: KEY })
+  })
+
+  it('to make nothing when an outsider edited the ticket', async () => {
+    const { deps } = rig([mine()], { 'PROJ-123': [{ authorId: 'acc-2', fields: ['description'] }] })
+    expect((await recheckTag(deps, AT)).kind).toBe('refused')
+  })
+
+  it.each([{ slackUsers: [] }, { reporters: [] }, { repo: '' }, { knownRepos: [] }, { maxPerDay: 0 }])(
+    'to make nothing with %j',
+    async (settings) => {
+      const { deps } = rig()
+      expect((await recheckTag({ ...deps, ...settings }, AT)).kind).toBe('refused')
+    },
+  )
+
+  it('to be once a day for a ticket, and again the next day', async () => {
+    const { store, deps } = rig()
+    await recheckTag(deps, AT)
+    store.db.prepare("UPDATE items SET stage = 'merged'").run()
+    const later = { ...AT, ts: '1700000009.000100' }
+    expect((await recheckTag(deps, later)).kind).toBe('refused')
+    const tomorrow = () => new Date(NOW.getTime() + 86_400_000)
+    expect((await recheckTag({ ...deps, now: tomorrow }, later)).kind).toBe('made')
+  })
+
+  it.each(['planning', 'planned', 'implementing', 'pr_open'])(
+    'to wait while an item of the ticket is %s',
+    async (stage) => {
+      const { store, items, deps } = rig()
+      items.createTriaged({ sourceKey: 'jira:PROJ-123', repo: 'web-app', meta: {} }, { handled: false })
+      store.db.prepare('UPDATE items SET stage = ?').run(stage)
+      expect((await recheckTag(deps, AT)).kind).toBe('refused')
+    },
+  )
+
+  it('to leave the ticket alone at the next poll of the tracker', async () => {
+    const { items, deps } = rig()
+    await recheckTag(deps, AT)
+    expect(items.isKnown('jira:PROJ-123')).toBe(true)
   })
 })

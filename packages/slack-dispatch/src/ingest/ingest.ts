@@ -9,6 +9,7 @@ import type { RouteConfig } from '../route/route.ts'
 import type { MentionMatch, SlackClient, SlackMessage } from '../slack/client.ts'
 import type { ItemRow, PrLink, Store } from '../store/store.ts'
 import type { Analysis } from '../triage/analysis.ts'
+import type { Recheck, TagRecheck } from '../usecases/ingest-issues.ts'
 import { buildRetagCard } from '../cards/cards.ts'
 import { buildDigest, splitDigest } from '../digest/digest.ts'
 import { prLinksIn } from '../review/review.ts'
@@ -49,6 +50,8 @@ export interface IngestDeps {
   review?: DetectReview
   // Whether a failed item may still be tried again: a review that failed for good does not hold up a new one.
   retriesLeft?: RetriesLeft
+  // Looks again at the ticket a configured user's new tag names. Left out, no tag does that.
+  recheck?: TagRecheck
 }
 
 export interface IngestOptions {
@@ -83,10 +86,12 @@ interface Counts {
   reviewed: number
   // Threads whose only new tag is the message a ticket that is handled by itself links: not in the digest.
   autoHandled: number
+  // Threads whose new tag started another look at a ticket: no DM and not in the digest.
+  rechecked?: number
 }
 
 // A thread that was found and left out of the digest, with the reason, so the owner can still see that it exists.
-export type SkipReason = 'answered' | 'unreadable' | 'known' | 'retold' | 'review' | 'auto'
+export type SkipReason = 'answered' | 'unreadable' | 'known' | 'retold' | 'review' | 'auto' | 'recheck'
 
 export interface SkippedThread {
   url: string
@@ -200,6 +205,7 @@ const SKIPPED_REASON: Partial<Record<ThreadOutcome, SkipReason>> = {
   retagged: 'retold',
   reviewed: 'review',
   autoHandled: 'auto',
+  rechecked: 'recheck',
 }
 
 function skippedOf(thread: Thread, reason: SkipReason): SkippedThread {
@@ -493,17 +499,101 @@ function closeAutoThread(store: Store, candidate: Candidate): ThreadOutcome {
   return 'autoHandled'
 }
 
+// What the review detector said about the pull requests of one thread, so none is asked about twice.
+type Heard = Map<string, Detection>
+
+const lastPr = (links: readonly string[]): string | undefined => prLinksIn(links).at(-1)?.url
+
+// The detector as the usual flow asks it after the recheck did.
+function hearing(review: DetectReview, heard: Heard): DetectReview {
+  return (input) => {
+    const known = heard.get(lastPr(input.links) ?? '')
+    return known === undefined ? review(input) : Promise.resolve(known)
+  }
+}
+
+// Whether a ticket may be looked at again for this tag. A review request stays one, and so does what could not be told
+// apart from one.
+async function mayRecheck(deps: IngestDeps, mention: Mention, heard: Heard): Promise<boolean> {
+  const links = extractLinks(mention.text)
+  const prUrl = lastPr(links)
+  if (deps.review === undefined || prUrl === undefined) return true
+  try {
+    const detection = await deps.review({ text: cleanSlackText(mention.text), links, manual: false })
+    if (heard.get(prUrl)?.kind !== 'review') heard.set(prUrl, detection)
+    return detection.kind !== 'review'
+  } catch (error) {
+    const payload = { url: mention.permalink, error: errorText(error) }
+    logEvent(deps.store, { kind: 'system', type: 'review_detect_failed', payload })
+    return false
+  }
+}
+
+// The tags among these that a ticket is looked at again for.
+async function recheckedTags(
+  deps: IngestDeps,
+  thread: Thread,
+  fresh: readonly Mention[],
+  heard: Heard,
+): Promise<Mention[]> {
+  const { recheck } = deps
+  const taken: Mention[] = []
+  if (recheck === undefined) return taken
+  for (const mention of fresh) {
+    const { ts, permalink, user } = mention
+    if (user === null || !recheck.users.includes(user) || !(await mayRecheck(deps, mention, heard))) continue
+    const { channelId, threadTs } = thread
+    const result = await recheck.run({ channelId, threadTs, ts, permalink })
+    if (result.kind !== 'refused') taken.push(mention)
+  }
+  return taken
+}
+
+// The tags left for the usual handling once tickets are looked at again for the others, and the deps that handling
+// works with: they remember what the review detector already said.
+async function tagsAfterRecheck(
+  deps: IngestDeps,
+  candidate: Candidate,
+  fresh: Mention[],
+  pass: Pass,
+): Promise<{ rest: Mention[]; usual: IngestDeps }> {
+  if (pass.dryRun) return { rest: fresh, usual: deps }
+  const heard: Heard = new Map()
+  const taken = await recheckedTags(deps, candidate.thread, fresh, heard)
+  const usual = deps.review === undefined ? deps : { ...deps, review: hearing(deps.review, heard) }
+  const newest = taken.at(-1)
+  if (newest === undefined) return { rest: fresh, usual }
+  const rest = fresh.filter((mention) => !taken.includes(mention))
+  if (rest.length === 0) coverTag(deps.store, candidate, newest)
+  return { rest, usual }
+}
+
+// The recheck item is not an item of the thread, so the thread is told that this tag is taken care of.
+function coverTag(store: Store, candidate: Candidate, tag: Mention): void {
+  const latest = candidate.existing.at(-1)
+  if (latest !== undefined) {
+    markMentionSeen(store, latest.key, tag.ts)
+    return
+  }
+  const thread = { ...candidate.thread, mentions: [tag] }
+  createClosedItem(store, baseKeyOf(thread), thread, '다시 태그로 티켓을 확인 중이라 건너뜀')
+}
+
 async function ingestThread(deps: IngestDeps, candidate: Candidate, pass: Pass): Promise<ThreadOutcome> {
   const { store, slack, ownerId, route } = deps
   const { existing } = candidate
   // A tag that is exactly such a message asks for nothing new.
-  const fresh = candidate.fresh.filter((mention) => !pass.autoMessages.has(`${candidate.thread.channelId}:${mention.ts}`))
-  if (fresh.length === 0) {
+  const asking = candidate.fresh.filter(
+    (mention) => !pass.autoMessages.has(`${candidate.thread.channelId}:${mention.ts}`),
+  )
+  if (asking.length === 0) {
     // An earlier item of the thread covers it already; the address alone keeps it out from now on.
     return candidate.fresh.length > 0 && existing.length === 0 ? closeAutoThread(store, candidate) : 'alreadyKnown'
   }
+  const { rest: fresh, usual } = await tagsAfterRecheck(deps, candidate, asking, pass)
+  if (fresh.length === 0) return 'rechecked'
   const open = existing.findLast((item) => !FINISHED_STAGES.has(item.stage))
-  if (open !== undefined) return tellRetag(deps, fresh, open, pass)
+  if (open !== undefined) return tellRetag(usual, fresh, open, pass)
   // From here on only the tags no earlier item covers count: the thread, its owner reply check and its summary.
   const thread: Thread = { ...candidate.thread, mentions: fresh }
   const includeBots = pass.includeBots
@@ -531,7 +621,7 @@ async function ingestThread(deps: IngestDeps, candidate: Candidate, pass: Pass):
   // Only a tag nobody answered yet, from a person, in a pass that changes things, can start a review.
   const mayReview = !pass.dryRun && !handled && !fromBot
   const newestTag = thread.mentions.at(-1)?.ts ?? thread.threadTs
-  const asked = mayReview ? await startReview(deps, allText, links, url, newestTag) : NOT_ASKED
+  const asked = mayReview ? await startReview(usual, allText, links, url, newestTag) : NOT_ASKED
   const repo = found.repo ?? UNROUTED
   createItems(store, threadKey, [repo], {
     source: 'mention',
@@ -617,6 +707,7 @@ export async function ingestMentions(deps: IngestDeps, options: IngestOptions): 
     retagged: 0,
     reviewed: 0,
     autoHandled: 0,
+    rechecked: 0,
     failedThreads: 0,
     cutThreads: 0,
     skipped: [],
@@ -657,7 +748,7 @@ export async function ingestMentions(deps: IngestDeps, options: IngestOptions): 
         autoMessages,
         dryRun: options.dryRun,
       })
-      summary[outcome] += 1
+      summary[outcome] = (summary[outcome] ?? 0) + 1
       const reason = SKIPPED_REASON[outcome]
       if (reason !== undefined) summary.skipped.push(skippedOf(thread, reason))
     } catch (error) {
@@ -689,4 +780,15 @@ export async function ingestMentions(deps: IngestDeps, options: IngestOptions): 
     summary.sent.push(await sendDigest(deps, digestId, entries))
   }
   return summary
+}
+
+const MESSAGE_LINK = /https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})(?:\?[^\s<>|)"']*)?/
+const THREAD_OF_LINK = /[?&]thread_ts=(\d+\.\d+)/
+
+// The recheck of one message the owner names by its link, as the intake would run it for a new tag.
+export async function recheckLinked(recheck: TagRecheck['run'], link: string): Promise<Recheck> {
+  const [permalink, channelId, seconds, micros] = MESSAGE_LINK.exec(link) ?? []
+  if (permalink === undefined || channelId === undefined) return { kind: 'refused', reason: 'Slack 글 링크가 아니에요' }
+  const ts = `${seconds}.${micros}`
+  return recheck({ channelId, threadTs: THREAD_OF_LINK.exec(permalink)?.[1] ?? ts, ts, permalink })
 }

@@ -9,8 +9,9 @@ import {
   closeTaggedTwins,
   countAutoItemsSince,
   createItems,
+  inTransaction,
   itemKeyOf,
-  itemsOfThread,
+  itemsOfSlackThread,
   listAutoItems,
   logEvent,
   setAutoMeta,
@@ -21,9 +22,16 @@ const BEFORE_PR: ReadonlySet<Stage> = new Set(['ingested', 'notified', 'planning
 
 export function createSqliteItemRepository(store: Store): ItemRepositoryPort {
   return {
-    isKnown: (sourceKey) => itemsOfThread(store, sourceKey).length > 0,
-    // Both steps take their own transaction, as the Slack intake does; a crash between them leaves an `ingested` item
-    // that the next pass sees as known, the same as for a mention.
+    isKnown: (sourceKey) => itemsOfSlackThread(store, sourceKey).length > 0,
+    itemsOfSource: (sourceKey) =>
+      itemsOfSlackThread(store, sourceKey).map(({ threadKey, stage, createdAt }) => ({
+        sourceKey: threadKey,
+        stage,
+        createdAt,
+      })),
+    atomically: (work) => inTransaction(store, work),
+    // On its own each step takes its own transaction, as the Slack intake does; a crash between them leaves an
+    // `ingested` item that the next pass sees as known, the same as for a mention. A recheck wraps both in one.
     createTriaged: (item, triage) => {
       createItems(store, item.sourceKey, [item.repo], { source: 'mention', meta: { [item.repo]: item.meta } })
       const key = itemKeyOf(item.sourceKey, item.repo)

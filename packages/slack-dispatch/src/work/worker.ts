@@ -23,6 +23,7 @@ import {
   parseQaRoutes,
   parseQaSpec,
   planPrompt,
+  RECHECK_HEADING,
   replanPrompt,
   revisePrompt,
   splitVerdict,
@@ -216,7 +217,8 @@ class FinalFailure extends Error {}
 function ticketOf(item: ItemRow): { ticket?: TicketRef } {
   const { auto } = item.meta
   if (auto === undefined) return {}
-  const thread = auto.slackUrl === undefined ? {} : { threadUrl: auto.slackUrl }
+  const link = auto.recheck === undefined ? 'threadUrl' : 'retagUrl'
+  const thread = auto.slackUrl === undefined ? {} : { [link]: auto.slackUrl }
   return { ticket: { title: item.meta.summary ?? auto.issueKey, url: item.meta.url ?? '', ...thread } }
 }
 
@@ -358,12 +360,14 @@ async function planThread(ctx: Ctx, item: ItemRow, focus: readonly string[]): Pr
   if (auto === undefined) return ctx.deps.loadThread(item, focus)
   const { issues } = ctx.deps
   if (issues === undefined) throw new Error('Jira 설정이 없어서 티켓을 읽을 수 없어요')
-  const read = await readAutoIssue(issues.tracker, auto.issueKey, issues.reporters)
+  const allowDone = auto.recheck !== undefined
+  const read = await readAutoIssue(issues.tracker, auto.issueKey, issues.reporters, undefined, allowDone)
   setAutoMeta(ctx.deps.store, item.key, {
     ...(auto.slackTs === undefined ? read.slack : {}),
     ...(read.lastCommentId === undefined ? {} : { lastCommentId: read.lastCommentId }),
   })
-  return read.text
+  if (auto.recheck === undefined) return read.text
+  return `${read.text}\n\n${RECHECK_HEADING}:\n${auto.recheck.text}`
 }
 
 // The prompt for a plan: the first plan, one that answers the owner's requests, or one that avoids the last failure.
@@ -509,7 +513,8 @@ async function planJob(ctx: Ctx, info: RunInfo): Promise<void> {
   const prompt = planText(ctx, item, workspace, thread)
   const result = await agent({
     cwd: workspace.path,
-    prompt: item.meta.auto === undefined ? prompt : withVerdict(prompt),
+    prompt:
+      item.meta.auto === undefined ? prompt : withVerdict(prompt, { recheck: item.meta.auto.recheck !== undefined }),
     sessionId: workspace.sessionId,
     resume: sessionStarted(store, item.key),
     mode: 'plan',
@@ -664,7 +669,7 @@ async function pushAutoBranch(ctx: Ctx, info: RunInfo, workspace: WorkspaceRow):
   const auto = getItem(ctx.deps.store, info.item.key)?.meta.auto
   if (auto === undefined || issues === undefined) throw new Error('Jira 설정이 없어서 티켓을 확인할 수 없어요')
   const commit = await checkedCommit(run, workspace, auto.baseSha)
-  await assertStillAssigned(issues.tracker, auto.issueKey)
+  await assertStillAssigned(issues.tracker, auto.issueKey, auto.recheck !== undefined)
   assertActive(ctx, info)
   await pushCheckedCommit(run, workspace.path, commit, workspace.branch, workspace.baseRef)
 }
@@ -1070,9 +1075,12 @@ async function startOne(ctx: Ctx, item: ItemRow, kind: Kind): Promise<void> {
   launch(ctx, item, kind, Math.min(kind === 'plan' ? config.planBudgetUsd : config.buildBudgetUsd, remaining))
 }
 
-// An auto item whose ticket is too new stays in planning and takes no run.
-const tooNew = (ctx: Ctx, item: ItemRow): boolean =>
-  item.meta.auto !== undefined && ctx.deps.now() < Date.parse(item.meta.auto.createdAt) + AUTO_PLAN_DELAY_MS
+// An auto item whose ticket is too new stays in planning and takes no run. A ticket tagged again is not new.
+const tooNew = (ctx: Ctx, item: ItemRow): boolean => {
+  const { auto } = item.meta
+  if (auto === undefined || auto.recheck !== undefined) return false
+  return ctx.deps.now() < Date.parse(auto.createdAt) + AUTO_PLAN_DELAY_MS
+}
 
 async function startReady(ctx: Ctx, stage: 'planning' | 'implementing'): Promise<void> {
   for (const item of listItems(ctx.deps.store, { stage })) {
