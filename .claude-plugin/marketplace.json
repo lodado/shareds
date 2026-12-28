@@ -211,6 +211,18 @@
       "category": "development",
       "homepage": "https://github.com/lodado/my-Vibe-Coding-Helper",
       "tags": ["planning", "ux", "flow", "annotation", "spec"]
+    },
+    {
+      "name": "work-guards",
+      "description": "Claude Code hooks for a laptop and a cloud session alike: refuse disastrous shell commands, Fable subagents and untracked background runs, format edited files, and report weak test assertions.",
+      "version": "0.1.0",
+      "author": {
+        "name": "lodado"
+      },
+      "source": "./packages/work-guards",
+      "category": "development",
+      "homepage": "https://github.com/lodado/my-Vibe-Coding-Helper",
+      "tags": ["hooks", "guard", "format", "cloud"]
     }
   ]
 }

@@ -1,0 +1,13 @@
+{
+  "name": "work-guards",
+  "version": "0.1.0",
+  "description": "Claude Code hooks for a laptop and a cloud session alike: refuse disastrous shell commands, Fable subagents and untracked background runs, format edited files, and report weak test assertions.",
+  "author": {
+    "name": "lodado",
+    "url": "https://github.com/lodado"
+  },
+  "homepage": "https://github.com/lodado/my-Vibe-Coding-Helper",
+  "repository": "https://github.com/lodado/my-Vibe-Coding-Helper",
+  "license": "MIT",
+  "keywords": ["claude-code", "hooks", "guard", "cloud"]
+}

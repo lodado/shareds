@@ -1,0 +1,11 @@
+{
+  "name": "@lodado/work-guards-plugin",
+  "version": "0.1.0",
+  "description": "Claude Code hooks that keep the same guards on a laptop and in a cloud session.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test hooks/*.test.mjs"
+  },
+  "license": "MIT"
+}
