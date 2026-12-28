@@ -21,6 +21,7 @@ const REASON_TEXT: Record<SkipReason, string> = {
   retold: '진행 중인 항목이 있어 DM으로만 알림',
   review: 'PR 리뷰를 시작함, 끝나면 DM으로 알림',
   auto: '자동 처리하는 Jira 이슈의 글',
+  recheck: '새 태그로 티켓을 다시 확인 중',
 }
 
 // A link text must not close the link, open another one or make a mention.

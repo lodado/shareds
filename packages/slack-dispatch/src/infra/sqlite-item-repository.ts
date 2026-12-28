@@ -10,7 +10,7 @@ import {
   countAutoItemsSince,
   createItems,
   itemKeyOf,
-  itemsOfThread,
+  itemsOfSlackThread,
   listAutoItems,
   logEvent,
   setAutoMeta,
@@ -21,7 +21,13 @@ const BEFORE_PR: ReadonlySet<Stage> = new Set(['ingested', 'notified', 'planning
 
 export function createSqliteItemRepository(store: Store): ItemRepositoryPort {
   return {
-    isKnown: (sourceKey) => itemsOfThread(store, sourceKey).length > 0,
+    isKnown: (sourceKey) => itemsOfSlackThread(store, sourceKey).length > 0,
+    itemsOfSource: (sourceKey) =>
+      itemsOfSlackThread(store, sourceKey).map(({ threadKey, stage, createdAt }) => ({
+        sourceKey: threadKey,
+        stage,
+        createdAt,
+      })),
     // Both steps take their own transaction, as the Slack intake does; a crash between them leaves an `ingested` item
     // that the next pass sees as known, the same as for a mention.
     createTriaged: (item, triage) => {

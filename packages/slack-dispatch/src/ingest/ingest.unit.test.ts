@@ -2,6 +2,7 @@ import type { DetectInput, Detection } from '../review/detect'
 import type { ReviewMeta } from '../review/review'
 import type { MentionMatch, SlackMessage } from '../slack/client'
 import type { Store } from '../store/store'
+import type { Recheck, RecheckTag } from '../usecases/ingest-issues'
 import type { IngestDeps, IngestSlack } from './ingest'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createSqliteItemRepository } from '../infra/sqlite-item-repository'
@@ -19,7 +20,7 @@ import {
   setRunChoice,
 } from '../store/store'
 import { pendingInstruction, saveWorkspace, setPlan } from '../store/work'
-import { ingestMentions } from './ingest'
+import { ingestMentions, recheckLinked } from './ingest'
 
 const OWNER = 'U_OWNER'
 const SINCE = new Date(1_700_000_000_000)
@@ -1135,12 +1136,17 @@ describe('ingestMentions as a tag an auto item already stands for', () => {
     expect(stageOfTag(deps)).toBe('notified')
   })
 
-  it.each(['failed', 'declined', 'merged', 'skipped'])('to make an item for the tag when the auto item is %s', async (stage) => {
-    const deps = setup(fakeSlack([mention(10, { threadTs: at(5) })], { [`C1:${at(5)}`]: [message(5, 'U_OTHER', 'bug')] }))
-    withAutoItem(deps, at(10))
-    deps.store.db.prepare('UPDATE items SET stage = ?').run(stage)
-    expect(await ingestMentions(deps, real)).toMatchObject({ created: 1, autoHandled: 0 })
-  })
+  it.each(['failed', 'declined', 'merged', 'skipped'])(
+    'to make an item for the tag when the auto item is %s',
+    async (stage) => {
+      const deps = setup(
+        fakeSlack([mention(10, { threadTs: at(5) })], { [`C1:${at(5)}`]: [message(5, 'U_OTHER', 'bug')] }),
+      )
+      withAutoItem(deps, at(10))
+      deps.store.db.prepare('UPDATE items SET stage = ?').run(stage)
+      expect(await ingestMentions(deps, real)).toMatchObject({ created: 1, autoHandled: 0 })
+    },
+  )
 
   it('to keep taking tags in when the meta of one row is damaged', async () => {
     const deps = setup(fakeSlack([mention(10)]))
@@ -1159,5 +1165,110 @@ describe('ingestMentions as a tag an auto item already stands for', () => {
     }
     await ingestMentions(deps, real)
     expect(reads).toBe(1)
+  })
+})
+
+describe('ingestMentions as a new tag about a ticket that exists', () => {
+  const made = { kind: 'made' as const, itemKey: 'jira:PROJ-123:x#web-app' }
+
+  function rechecking(fake: Fake, answer: (ts: string) => Recheck = () => made) {
+    const asked: RecheckTag[] = []
+    const deps: IngestDeps = {
+      ...setup(fake),
+      recheck: {
+        users: ['U_REPORTER'],
+        run: (tag) => {
+          asked.push(tag)
+          return Promise.resolve(answer(tag.ts))
+        },
+      },
+    }
+    return { deps, asked }
+  }
+  const tag = (offset: number, user = 'U_REPORTER') => mention(offset, { user, threadTs: at(5) })
+  const THREADS = { [`C1:${at(5)}`]: [message(5, 'U_OTHER', 'bug')] }
+
+  it('to make no digest entry for the tag, and not to look at it again', async () => {
+    const fake = fakeSlack([tag(10)], THREADS)
+    const { deps, asked } = rechecking(fake)
+    expect(await ingestMentions(deps, real)).toMatchObject({ rechecked: 1, created: 0, sent: [] })
+    expect(await ingestMentions(deps, real)).toMatchObject({ rechecked: 0, sent: [] })
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatchObject({ channelId: 'C1', threadTs: at(5), ts: at(10), user: 'U_REPORTER' })
+    expect(fake.posted).toStrictEqual([])
+  })
+
+  it('to send no retag DM for a thread with an item under way', async () => {
+    const matches = [mention(5)]
+    const fake = fakeSlack(matches, THREADS)
+    const { deps } = rechecking(fake)
+    await ingestMentions(deps, real)
+    matches.push(tag(10))
+    expect(await ingestMentions(deps, real)).toMatchObject({ rechecked: 1, retagged: 0 })
+    expect(await ingestMentions(deps, real)).toMatchObject({ rechecked: 0, retagged: 0 })
+    expect(fake.posted).toHaveLength(1)
+  })
+
+  it('to tell the tag as before when the ticket is not rechecked', async () => {
+    const matches = [mention(5)]
+    const fake = fakeSlack(matches, THREADS)
+    const { deps } = rechecking(fake, () => ({ kind: 'refused', reason: 'x' }))
+    await ingestMentions(deps, real)
+    matches.push(tag(10))
+    expect(await ingestMentions(deps, real)).toMatchObject({ rechecked: 0, retagged: 1 })
+    expect(fake.posted).toHaveLength(2)
+  })
+
+  it('to still list another person tag of the same pass', async () => {
+    const fake = fakeSlack([tag(10), tag(20, 'U_OTHER')], THREADS)
+    const { deps } = rechecking(fake)
+    expect(await ingestMentions(deps, real)).toMatchObject({ created: 1 })
+    expect(await ingestMentions(deps, real)).toMatchObject({ created: 0, sent: [] })
+  })
+
+  it('to leave other users to the usual flow', async () => {
+    const { deps, asked } = rechecking(fakeSlack([tag(10, 'U_OTHER')], THREADS))
+    expect(await ingestMentions(deps, real)).toMatchObject({ created: 1, rechecked: 0 })
+    expect(asked).toStrictEqual([])
+  })
+
+  it('to leave a review request to the review flow', async () => {
+    const link = 'https://github.com/o/web-app/pull/3'
+    const fake = fakeSlack([mention(10, { user: 'U_REPORTER', text: `PROJ-123 review <${link}>` })])
+    const { deps, asked } = rechecking(fake)
+    const detection: Detection = {
+      kind: 'review',
+      repo: 'web-app',
+      review: { prUrl: link, slug: 'o/web-app', number: 3, title: 't', head: 'fix', base: 'main', manual: false },
+    }
+    const review = () => Promise.resolve(detection)
+    expect(await ingestMentions({ ...deps, review }, real)).toMatchObject({ reviewed: 1, rechecked: 0 })
+    expect(asked).toStrictEqual([])
+  })
+
+  describe('and from the retag script', () => {
+    const LINK = `https://acme.slack.com/archives/C1/p${at(10).replace('.', '')}?thread_ts=${at(5)}`
+    const reply = (text: string): SlackMessage => ({ ...message(10, 'U_REPORTER', text), threadTs: at(5) })
+    const linked = (messages: SlackMessage[], link = LINK) => {
+      const { deps, asked } = rechecking(fakeSlack([], { [`C1:${at(5)}`]: messages }))
+      const run = deps.recheck?.run ?? (() => Promise.reject(new Error('no recheck')))
+      return { asked, result: recheckLinked({ slack: deps.slack, ownerId: OWNER, recheck: run }, link) }
+    }
+
+    it('to run the recheck for the linked message', async () => {
+      const { asked, result } = linked([reply(`<@${OWNER}> PROJ-123`)])
+      expect(await result).toStrictEqual(made)
+      expect(asked[0]).toMatchObject({ channelId: 'C1', threadTs: at(5), ts: at(10), permalink: LINK })
+    })
+
+    it.each([
+      ['not a Slack link', [reply(`<@${OWNER}> PROJ-123`)], 'https://example.com/x'],
+      ['a message that is not there', [], LINK],
+      ['a message that does not tag the owner', [reply('PROJ-123')], LINK],
+    ])('to refuse %s', async (_name, messages, link) => {
+      const { asked, result } = linked(messages, link)
+      expect((await result).kind).toBe('refused')
+      expect(asked).toStrictEqual([])
+    })
   })
 })

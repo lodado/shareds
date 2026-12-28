@@ -75,6 +75,8 @@ export interface TicketRef {
   url: string
   // The Slack thread the ticket links, when known.
   threadUrl?: string
+  // The new tag that started another look at the ticket, when one did.
+  retagUrl?: string
 }
 
 const LINKABLE = /^https:\/\/[^\s<>|]+$/
@@ -85,7 +87,11 @@ function ticketBlocks(ticket: TicketRef | undefined): Block[] {
   const link = LINKABLE.test(ticket.url) ? `<${ticket.url}|${title}>` : title
   const thread =
     ticket.threadUrl !== undefined && LINKABLE.test(ticket.threadUrl) ? ` · <${ticket.threadUrl}|Slack 쓰레드>` : ''
-  return [section(`${link}${thread}`)]
+  const retag =
+    ticket.retagUrl !== undefined && LINKABLE.test(ticket.retagUrl)
+      ? `\n새 태그로 티켓을 다시 확인해요 · <${ticket.retagUrl}|새 태그 보기>`
+      : ''
+  return [section(`${link}${thread}${retag}`)]
 }
 
 export interface PlanCardInput {

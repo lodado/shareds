@@ -31,6 +31,8 @@ export interface Config {
   jiraAutoRepo: string
   // How many tickets a day are handled that way; the rest are listed in the digest.
   jiraAutoMaxPerDay: number
+  // The Slack user ids whose new tag makes a ticket that exists already be looked at again; empty is off.
+  jiraAutoSlackUsers: string[]
 }
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -80,6 +82,7 @@ export function loadConfig(env: Env, home = homedir()): Config {
     jiraAutoReporters: listOf(env.JIRA_AUTO_REPORTERS),
     jiraAutoRepo: (env.JIRA_AUTO_REPO ?? '').trim(),
     jiraAutoMaxPerDay: wholeNumber(env.JIRA_AUTO_MAX_PER_DAY, 0, DEFAULT_AUTO_PER_DAY),
+    jiraAutoSlackUsers: listOf(env.JIRA_AUTO_SLACK_USERS),
   }
 }
 

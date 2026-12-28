@@ -2303,7 +2303,9 @@ function autoItem(store: Store, ageMs = 10 * MINUTE, slack = true): string {
         auto: {
           issueKey: 'PROJ-123',
           createdAt: new Date(clock.now - ageMs).toISOString(),
-          ...(slack ? { slackThread: 'C042:1699999999.000100', slackTs: '1700000000.123456', slackUrl: SLACK_URL } : {}),
+          ...(slack
+            ? { slackThread: 'C042:1699999999.000100', slackTs: '1700000000.123456', slackUrl: SLACK_URL }
+            : {}),
         },
       },
     },
@@ -2493,8 +2495,7 @@ describe('worker as a ticket handled without a click', () => {
     const { r } = autoRig('VERDICT: BUILD', {
       agent: (call) =>
         Promise.resolve(ok(call.mode === 'plan' ? 'PLANWORDS\nVERDICT: BUILD' : 'REPORTWORDS\nRESULT: PASS')),
-      qa: () =>
-        Promise.resolve({ status: 'failed', reason: 'QAREASON', report: 'QAREPORT', shots: 1, costUsd: 0 }),
+      qa: () => Promise.resolve({ status: 'failed', reason: 'QAREASON', report: 'QAREPORT', shots: 1, costUsd: 0 }),
     })
     autoItem(r.store)
     await deliver(r)
@@ -2519,7 +2520,9 @@ describe('worker as a ticket handled without a click', () => {
   it('to treat a damaged auto mark as auto: failed, no agent, never the owner setup', async () => {
     const r = rig()
     const key = item(r.store, 'web-app', TO_PLANNING)
-    r.store.db.prepare("UPDATE items SET meta = json_set(meta, '$.auto', json('{\"issueKey\":1}')) WHERE key = ?").run(key)
+    r.store.db
+      .prepare("UPDATE items SET meta = json_set(meta, '$.auto', json('{\"issueKey\":1}')) WHERE key = ?")
+      .run(key)
     await settle(r)
     expect(stageOf(r.store, key)).toBe('failed')
     expect(r.calls).toStrictEqual([])
@@ -2589,7 +2592,9 @@ describe('worker as a ticket handled without a click', () => {
     expect(outside(r)).toHaveLength(1)
     const told = r.posted.filter((message) => message.channel === 'D1' && message.text.includes('Jira'))
     expect(told).toHaveLength(state === 'attempting' ? 1 : 0)
-    expect(listEvents(r.store, { itemKey: key }).map((event) => event.type)).toContain(`auto_jira_comment_${state === 'attempting' ? 'uncertain' : state}`)
+    expect(listEvents(r.store, { itemKey: key }).map((event) => event.type)).toContain(
+      `auto_jira_comment_${state === 'attempting' ? 'uncertain' : state}`,
+    )
   })
 
   it('to log that it is about to send before it sends', async () => {
@@ -2745,5 +2750,91 @@ describe('worker as the owner who is told what is done on a ticket', () => {
     approved(r)
     await settle(r)
     expect(cards(r, '바로 구현 시작')).toStrictEqual([])
+  })
+})
+
+describe('worker as a ticket tagged again in Slack', () => {
+  const RECHECK_KEY = 'jira:PROJ-123:1700000005.000100#web-app'
+  const TAG_URL = 'https://acme.slack.com/archives/C042/p1700000005000100?thread_ts=1700000000.000100'
+
+  function recheckItem(store: Store): string {
+    return createSqliteItemRepository(store).createTriaged(
+      {
+        sourceKey: 'jira:PROJ-123:1700000005.000100',
+        repo: 'web-app',
+        meta: {
+          summary: '[PROJ-123] button is grey',
+          url: TICKET_URL,
+          auto: {
+            issueKey: 'PROJ-123',
+            createdAt: new Date(clock.now).toISOString(),
+            slackThread: 'C042:1700000000.000100',
+            slackTs: '1700000005.000100',
+            slackUrl: TAG_URL,
+            recheck: { text: 'PROJ-123 is still grey, please check' },
+          },
+        },
+      },
+      { handled: false, confident: true },
+    )
+  }
+
+  const recheckRig = (verdict = 'VERDICT: BUILD') => {
+    const made = autoRig(verdict, { branchNow: worktreeNameFor(RECHECK_KEY) })
+    made.fake.now.done = true
+    return made
+  }
+
+  it('to plan at once a done ticket, with the tag as data and the recheck rule', async () => {
+    const { r } = recheckRig()
+    recheckItem(r.store)
+    await settle(r)
+    const prompt = r.calls[0]?.prompt ?? ''
+    expect(r.calls[0]?.mode).toBe('plan')
+    expect(prompt).toMatch(/<thread>[\s\S]*PROJ-123 is still grey[\s\S]*<\/thread>/)
+    expect(prompt).toContain('already be fixed in the base branch')
+    expect(prompt).toContain('not BUILD')
+  })
+
+  it('to build a done ticket, open the pull request and answer in the thread of the tag', async () => {
+    const { r, fake } = recheckRig()
+    const key = recheckItem(r.store)
+    await deliver(r)
+    expect(stageOf(r.store, key)).toBe('pr_open')
+    expect(fake.added).toStrictEqual([`PROJ-123 ${PR_COMMENT}`])
+    expect(outside(r)).toMatchObject([{ channel: 'C042', threadTs: '1700000000.000100', text: PR_COMMENT }])
+    const first = JSON.stringify(r.posted[0]?.blocks)
+    expect(first).toContain('새 태그')
+    expect(first).toContain(TAG_URL)
+  })
+
+  it('to send only the plan card, with the tag, when the verdict is not BUILD', async () => {
+    const { r, fake } = recheckRig('VERDICT: NOT_A_BUG fixed already')
+    const key = recheckItem(r.store)
+    await deliver(r)
+    expect(stageOf(r.store, key)).toBe('planned')
+    expect([outside(r), fake.added]).toStrictEqual([[], []])
+    expect(r.posted).toHaveLength(1)
+    expect(JSON.stringify(r.posted[0]?.blocks)).toContain(TAG_URL)
+  })
+
+  it('to keep the other checks: a ticket handed over fails before any agent', async () => {
+    const { r, fake } = recheckRig()
+    fake.now.assigneeId = 'acc-2'
+    const key = recheckItem(r.store)
+    await settle(r)
+    expect([stageOf(r.store, key), r.calls.length]).toStrictEqual(['failed', 0])
+  })
+
+  it('to leave a done ticket of an ordinary auto item failing, with no recheck rule', async () => {
+    const { r, fake } = autoRig()
+    fake.now.done = true
+    const key = autoItem(r.store)
+    await settle(r)
+    expect([stageOf(r.store, key), r.calls.length]).toStrictEqual(['failed', 0])
+    const plain = autoRig()
+    autoItem(plain.r.store)
+    await settle(plain.r)
+    expect(plain.r.calls[0]?.prompt).not.toContain('already be fixed')
   })
 })

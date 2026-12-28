@@ -19,6 +19,8 @@ interface IntakeLog {
 export interface ItemRepositoryPort {
   // Whether any item was already made from this source.
   isKnown: (sourceKey: string) => boolean
+  // The items of this source and of the later ones made from it (`<sourceKey>:<tag ts>`).
+  itemsOfSource: (sourceKey: string) => { sourceKey: string; stage: string; createdAt: string }[]
   // Makes the item and records the triage in one step. Returns the new item's key.
   // `confident` lets the item go on to its plan without waiting for the owner.
   createTriaged: (item: NewIntakeItem, triage: { handled: boolean; confident?: boolean }) => string

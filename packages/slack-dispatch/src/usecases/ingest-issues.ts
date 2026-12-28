@@ -8,7 +8,7 @@ import type { ItemRepositoryPort } from '../ports/item-repository.ts'
 import type { RouteConfig } from '../route/route.ts'
 import { routeThread } from '../route/route.ts'
 import { clip } from '../slack/blocks.ts'
-import { extractLinks } from '../slack/text.ts'
+import { cleanSlackText, extractLinks } from '../slack/text.ts'
 
 export interface IssueIngestDeps {
   tracker: IssueTrackerPort
@@ -50,10 +50,12 @@ const URGENT_PRIORITIES: ReadonlySet<string> = new Set(['highest', 'blocker', 'c
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-export const issueSourceKey = (key: string): string => `jira:${key}`
+// `jira:<key>` is the item of the ticket itself; `jira:<key>:<tag ts>` one made when a new Slack tag asked about it.
+export const issueSourceKey = (key: string, tagTs?: string): string =>
+  tagTs === undefined ? `jira:${key}` : `jira:${key}:${tagTs}`
 
 export function parseIssueSourceKey(sourceKey: string): string | null {
-  const match = /^jira:([A-Z][A-Z0-9_]*-\d+)$/.exec(sourceKey)
+  const match = /^jira:([A-Z][A-Z0-9_]*-\d+)(?::\d+\.\d+)?$/.exec(sourceKey)
   return match?.[1] ?? null
 }
 
@@ -87,18 +89,28 @@ async function distrust(
   return outsider ? '정해 두지 않은 사람이 제목·본문·보고자를 바꿨어요' : undefined
 }
 
-// Why the issue is no longer the owner's to work on.
-async function notOpenWork(tracker: IssueTrackerPort, issue: Issue): Promise<string | undefined> {
-  if (issue.done) return '이미 완료된 티켓이에요'
+// Why the issue is no longer the owner's to work on. A ticket tagged again is often done already; that is allowed there.
+async function notOpenWork(tracker: IssueTrackerPort, issue: Issue, allowDone = false): Promise<string | undefined> {
+  if (issue.done && !allowDone) return '이미 완료된 티켓이에요'
   return issue.assigneeId === (await tracker.myAccountId()) ? undefined : '담당자가 더는 내가 아니에요'
 }
 
 // Asked again right before a push: the ticket may have been closed or handed over while it was built.
-export async function assertStillAssigned(tracker: IssueTrackerPort, issueKey: string): Promise<void> {
+export async function assertStillAssigned(
+  tracker: IssueTrackerPort,
+  issueKey: string,
+  allowDone = false,
+): Promise<void> {
   const issue = await tracker.findIssue(issueKey)
   if (issue === null) throw new Error(`the issue ${issueKey} cannot be read`)
-  const problem = await notOpenWork(tracker, issue)
+  const problem = await notOpenWork(tracker, issue, allowDone)
   if (problem !== undefined) throw new Error(`${issueKey}: ${problem}`)
+}
+
+const startOfDay = (now: Date): Date => {
+  const day = new Date(now)
+  day.setHours(0, 0, 0, 0)
+  return day
 }
 
 // A ticket that was only updated in the window does not start by itself: it has to be made in it.
@@ -107,9 +119,7 @@ async function autoRepoOf(issue: Issue, deps: IssueIngestDeps, since: Date): Pro
   if (auto === undefined || issue.reporterId === null || !auto.reporters.includes(issue.reporterId)) return null
   if (!deps.route.knownRepos.includes(auto.repo) || BACKEND_TITLE.test(issue.summary)) return null
   if (issue.createdAt.getTime() < since.getTime()) return null
-  const today = new Date(auto.now().getTime())
-  today.setHours(0, 0, 0, 0)
-  if (deps.items.autoItemsSince(today) >= auto.maxPerDay) return null
+  if (deps.items.autoItemsSince(startOfDay(auto.now())) >= auto.maxPerDay) return null
   try {
     return (await distrust(deps.tracker, issue, auto.reporters)) === undefined ? auto.repo : null
   } catch (error) {
@@ -283,10 +293,11 @@ export async function readAutoIssue(
   issueKey: string,
   reporters: readonly string[],
   maxChars = MAX_ISSUE_CHARS,
+  allowDone = false,
 ): Promise<AutoIssueText> {
   const issue = await tracker.findIssue(issueKey)
   if (issue === null) throw new Error(`the issue ${issueKey} cannot be read`)
-  const problem = (await distrust(tracker, issue, reporters)) ?? (await notOpenWork(tracker, issue))
+  const problem = (await distrust(tracker, issue, reporters)) ?? (await notOpenWork(tracker, issue, allowDone))
   if (problem !== undefined) throw new Error(`${issueKey}: ${problem}`)
   const comments = await reporterComments(tracker, issue, reporters)
   const head = headOf(issue)
@@ -300,4 +311,137 @@ export async function readAutoIssue(
     ...(lastCommentId === undefined ? {} : { lastCommentId }),
     ...(slack === undefined ? {} : { slack }),
   }
+}
+
+// A message that tagged the owner again.
+export interface RecheckTag {
+  channelId: string
+  threadTs: string
+  ts: string
+  // The Slack user id of its author, never a name written in it.
+  user: string | null
+  text: string
+  permalink: string
+}
+
+export interface RecheckDeps {
+  tracker: IssueTrackerPort
+  items: ItemRepositoryPort
+  knownRepos: readonly string[]
+  // Whose tags count, and the settings of the auto items; any of them empty turns it off.
+  slackUsers: readonly string[]
+  reporters: readonly string[]
+  repo: string
+  maxPerDay: number
+  now: () => Date
+}
+
+export type Recheck =
+  | { kind: 'made'; itemKey: string }
+  // This very tag made an item before.
+  | { kind: 'exists'; itemKey: string }
+  | { kind: 'refused'; reason: string }
+
+// What the intake and the retag script call.
+export interface TagRecheck {
+  users: readonly string[]
+  run: (tag: RecheckTag) => Promise<Recheck>
+}
+
+const TAG_KEY = /(?<![\w-])[A-Z][A-Z0-9_]*-\d+\b/g
+// Each key costs a few requests to the tracker.
+const MAX_TAG_KEYS = 5
+const MAX_TAG_CHARS = 4000
+const BUSY_STAGES: ReadonlySet<string> = new Set(['planning', 'planned', 'implementing'])
+
+const refused = (reason: string): Recheck => ({ kind: 'refused', reason })
+
+// Why nothing can be rechecked for this tag, before the tracker is asked anything.
+function recheckOff(deps: RecheckDeps, tag: RecheckTag): string | undefined {
+  if (deps.slackUsers.length === 0 || deps.reporters.length === 0 || deps.repo === '') return '설정이 꺼져 있어요'
+  if (tag.user === null || !deps.slackUsers.includes(tag.user)) return '정해 둔 Slack 사용자의 글이 아니에요'
+  return deps.knownRepos.includes(deps.repo) ? undefined : `Orca에 ${deps.repo} 레포가 없어요`
+}
+
+// The same checks as for a new auto ticket, except that it may be done and need not be new.
+async function recheckProblem(deps: RecheckDeps, issue: Issue): Promise<string | undefined> {
+  if (BACKEND_TITLE.test(issue.summary)) return '[BE] 티켓이에요'
+  return (await distrust(deps.tracker, issue, deps.reporters)) ?? (await notOpenWork(deps.tracker, issue, true))
+}
+
+// The first of the tickets that passes, or why the last one did not.
+async function trustedTicket(deps: RecheckDeps, keys: readonly string[]): Promise<Issue | string> {
+  let why = '글에 Jira 티켓 키가 없어요'
+  for (const key of keys) {
+    try {
+      const issue = await deps.tracker.findIssue(key)
+      const problem = issue === null ? '티켓을 읽을 수 없어요' : await recheckProblem(deps, issue)
+      if (issue !== null && problem === undefined) return issue
+      why = `${key}: ${problem}`
+    } catch (error) {
+      deps.items.log({ type: 'issue_recheck_failed', payload: { issue: key, error: errorText(error) } })
+      why = `${key}: 티켓을 확인하지 못했어요`
+    }
+  }
+  return why
+}
+
+// Makes the item unless a limit says no. Nothing in here waits, so the limits still hold when the item is made.
+function makeRecheck(deps: RecheckDeps, tag: RecheckTag, issue: Issue): Recheck {
+  const own = deps.items.itemsOfSource(issueSourceKey(issue.key))
+  if (own.some((item) => BUSY_STAGES.has(item.stage))) return refused(`${issue.key}: 진행 중인 항목이 있어요`)
+  const today = startOfDay(deps.now())
+  const again = issueSourceKey(issue.key, '')
+  if (own.some((item) => item.sourceKey.startsWith(again) && Date.parse(item.createdAt) >= today.getTime())) {
+    return refused(`${issue.key}: 오늘 이미 다시 확인했어요`)
+  }
+  if (deps.items.autoItemsSince(today) >= deps.maxPerDay) return refused('오늘 자동 처리 상한을 다 썼어요')
+  const auto = {
+    issueKey: issue.key,
+    createdAt: issue.createdAt.toISOString(),
+    slackThread: `${tag.channelId}:${tag.threadTs}`,
+    slackTs: tag.ts,
+    slackUrl: tag.permalink,
+    recheck: { text: clip(cleanSlackText(tag.text), MAX_TAG_CHARS) },
+  }
+  const itemKey = deps.items.createTriaged(
+    {
+      sourceKey: issueSourceKey(issue.key, tag.ts),
+      repo: deps.repo,
+      meta: {
+        summary: clip(`[${issue.key}] ${issue.summary}`, SUMMARY_LENGTH),
+        url: issue.url,
+        route: `Jira 다시 확인: ${deps.repo}`,
+        urgent: URGENT_PRIORITIES.has((issue.priority ?? '').toLowerCase()),
+        auto,
+      },
+    },
+    { handled: false, confident: true },
+  )
+  deps.items.log({ itemKey, type: 'issue_recheck', payload: { issue: issue.key, repo: deps.repo, tag: tag.ts } })
+  return { kind: 'made', itemKey }
+}
+
+// A configured user tagged the owner again about a ticket that exists: it is judged like a new auto item.
+export async function recheckTag(deps: RecheckDeps, tag: RecheckTag): Promise<Recheck> {
+  const off = recheckOff(deps, tag)
+  if (off !== undefined) return refused(off)
+  const keys = [...new Set(tag.text.match(TAG_KEY))].slice(0, MAX_TAG_KEYS)
+  for (const key of keys) {
+    const sourceKey = issueSourceKey(key, tag.ts)
+    if (deps.items.isKnown(sourceKey)) return { kind: 'exists', itemKey: `${sourceKey}#${deps.repo}` }
+  }
+  const issue = await trustedTicket(deps, keys)
+  const result = typeof issue === 'string' ? refused(issue) : makeRecheck(deps, tag, issue)
+  if (result.kind === 'refused' && keys.length > 0) {
+    deps.items.log({ type: 'issue_recheck_refused', payload: { tag: tag.ts, reason: result.reason } })
+  }
+  return result
+}
+
+// The recheck as the intake and the script call it; the repos are asked for at each tag.
+export function createTagRecheck(
+  deps: Omit<RecheckDeps, 'knownRepos'> & { knownRepos: () => readonly string[] },
+): TagRecheck {
+  return { users: deps.slackUsers, run: (tag) => recheckTag({ ...deps, knownRepos: deps.knownRepos() }, tag) }
 }

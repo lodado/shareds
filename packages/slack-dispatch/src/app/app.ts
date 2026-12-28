@@ -32,7 +32,7 @@ import { createReviewDetector } from '../review/detect.ts'
 import { startSocket } from '../socket/socket.ts'
 import { lastSystemEventAt, logEvent, stageCounts } from '../store/store.ts'
 import { cancelOrphanRuns, countActiveRuns, getWorkspace } from '../store/work.ts'
-import { ingestIssues, loadIssueText, parseIssueSourceKey } from '../usecases/ingest-issues.ts'
+import { createTagRecheck, ingestIssues, loadIssueText, parseIssueSourceKey } from '../usecases/ingest-issues.ts'
 import { createWorker, retriesLeft } from '../work/worker.ts'
 import { createReviewClassifier, createSplitAgent, createTriageAgent } from './agents.ts'
 import { dispatchEnvelope } from './dispatch.ts'
@@ -241,6 +241,19 @@ export async function createApp(deps: AppDeps): Promise<App> {
     ownerLogin,
     knownRepos: () => repos.map((repo) => repo.name),
   })
+  const recheck =
+    tracker === undefined || config.jiraAutoSlackUsers.length === 0
+      ? undefined
+      : createTagRecheck({
+          tracker,
+          items: createSqliteItemRepository(store),
+          knownRepos: () => repos.map((repo) => repo.name),
+          slackUsers: config.jiraAutoSlackUsers,
+          reporters: config.jiraAutoReporters,
+          repo: config.jiraAutoRepo,
+          maxPerDay: config.jiraAutoMaxPerDay,
+          now: deps.now,
+        })
   // One pass over Slack at a time: the regular poll and a look at a past day would otherwise list the same new items twice.
   const serial = createSerial()
   const ingestDeps = (): IngestDeps => ({
@@ -251,6 +264,7 @@ export async function createApp(deps: AppDeps): Promise<App> {
     analyze,
     review: detectReview,
     retriesLeft: (itemKey) => retriesLeft(store, itemKey, settings),
+    ...(recheck === undefined ? {} : { recheck }),
   })
   const interact: InteractDeps = {
     store,
