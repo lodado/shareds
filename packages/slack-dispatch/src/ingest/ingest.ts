@@ -9,7 +9,7 @@ import type { RouteConfig } from '../route/route.ts'
 import type { MentionMatch, SlackClient, SlackMessage } from '../slack/client.ts'
 import type { ItemRow, PrLink, Store } from '../store/store.ts'
 import type { Analysis } from '../triage/analysis.ts'
-import type { Recheck, RecheckTag, TagRecheck } from '../usecases/ingest-issues.ts'
+import type { Recheck, TagRecheck } from '../usecases/ingest-issues.ts'
 import { buildRetagCard } from '../cards/cards.ts'
 import { buildDigest, splitDigest } from '../digest/digest.ts'
 import { prLinksIn } from '../review/review.ts'
@@ -499,44 +499,73 @@ function closeAutoThread(store: Store, candidate: Candidate): ThreadOutcome {
   return 'autoHandled'
 }
 
-// A review request with a ticket key in it stays a review request.
-async function asksReview(deps: IngestDeps, mention: Mention): Promise<boolean> {
+// What the review detector said about the pull requests of one thread, so none is asked about twice.
+type Heard = Map<string, Detection>
+
+const lastPr = (links: readonly string[]): string | undefined => prLinksIn(links).at(-1)?.url
+
+// The detector as the usual flow asks it after the recheck did.
+function hearing(review: DetectReview, heard: Heard): DetectReview {
+  return (input) => {
+    const known = heard.get(lastPr(input.links) ?? '')
+    return known === undefined ? review(input) : Promise.resolve(known)
+  }
+}
+
+// Whether a ticket may be looked at again for this tag. A review request stays one, and so does what could not be told
+// apart from one.
+async function mayRecheck(deps: IngestDeps, mention: Mention, heard: Heard): Promise<boolean> {
   const links = extractLinks(mention.text)
-  if (deps.review === undefined || prLinksIn(links).length === 0) return false
+  const prUrl = lastPr(links)
+  if (deps.review === undefined || prUrl === undefined) return true
   try {
-    return (await deps.review({ text: cleanSlackText(mention.text), links, manual: false })).kind === 'review'
-  } catch {
-    // The usual flow logs it when it asks again.
+    const detection = await deps.review({ text: cleanSlackText(mention.text), links, manual: false })
+    if (heard.get(prUrl)?.kind !== 'review') heard.set(prUrl, detection)
+    return detection.kind !== 'review'
+  } catch (error) {
+    const payload = { url: mention.permalink, error: errorText(error) }
+    logEvent(deps.store, { kind: 'system', type: 'review_detect_failed', payload })
     return false
   }
 }
 
-// The tag among these that a ticket is looked at again for, if any.
-async function recheckedTag(deps: IngestDeps, thread: Thread, fresh: readonly Mention[]): Promise<Mention | undefined> {
+// The tags among these that a ticket is looked at again for.
+async function recheckedTags(
+  deps: IngestDeps,
+  thread: Thread,
+  fresh: readonly Mention[],
+  heard: Heard,
+): Promise<Mention[]> {
   const { recheck } = deps
-  if (recheck === undefined) return undefined
+  const taken: Mention[] = []
+  if (recheck === undefined) return taken
   for (const mention of fresh) {
-    const { ts, text, permalink, user } = mention
-    if (user === null || !recheck.users.includes(user) || (await asksReview(deps, mention))) continue
+    const { ts, permalink, user } = mention
+    if (user === null || !recheck.users.includes(user) || !(await mayRecheck(deps, mention, heard))) continue
     const { channelId, threadTs } = thread
-    const result = await recheck.run({ channelId, threadTs, ts, user, text, permalink })
-    if (result.kind !== 'refused') return mention
+    const result = await recheck.run({ channelId, threadTs, ts, permalink })
+    if (result.kind !== 'refused') taken.push(mention)
   }
-  return undefined
+  return taken
 }
 
-// The tags left for the usual handling once a ticket is looked at again for one of them.
+// The tags left for the usual handling once tickets are looked at again for the others, and the deps that handling
+// works with: they remember what the review detector already said.
 async function tagsAfterRecheck(
   deps: IngestDeps,
   candidate: Candidate,
   fresh: Mention[],
   pass: Pass,
-): Promise<Mention[]> {
-  const rechecked = pass.dryRun ? undefined : await recheckedTag(deps, candidate.thread, fresh)
-  if (rechecked === undefined) return fresh
-  const rest = fresh.filter((mention) => mention !== rechecked)
-  if (rest.length === 0) coverTag(deps.store, candidate, rechecked)
-  return rest
+): Promise<{ rest: Mention[]; usual: IngestDeps }> {
+  if (pass.dryRun) return { rest: fresh, usual: deps }
+  const heard: Heard = new Map()
+  const taken = await recheckedTags(deps, candidate.thread, fresh, heard)
+  const usual = deps.review === undefined ? deps : { ...deps, review: hearing(deps.review, heard) }
+  const newest = taken.at(-1)
+  if (newest === undefined) return { rest: fresh, usual }
+  const rest = fresh.filter((mention) => !taken.includes(mention))
+  if (rest.length === 0) coverTag(deps.store, candidate, newest)
+  return { rest, usual }
 }
 
 // The recheck item is not an item of the thread, so the thread is told that this tag is taken care of.
@@ -561,10 +590,10 @@ async function ingestThread(deps: IngestDeps, candidate: Candidate, pass: Pass):
     // An earlier item of the thread covers it already; the address alone keeps it out from now on.
     return candidate.fresh.length > 0 && existing.length === 0 ? closeAutoThread(store, candidate) : 'alreadyKnown'
   }
-  const fresh = await tagsAfterRecheck(deps, candidate, asking, pass)
+  const { rest: fresh, usual } = await tagsAfterRecheck(deps, candidate, asking, pass)
   if (fresh.length === 0) return 'rechecked'
   const open = existing.findLast((item) => !FINISHED_STAGES.has(item.stage))
-  if (open !== undefined) return tellRetag(deps, fresh, open, pass)
+  if (open !== undefined) return tellRetag(usual, fresh, open, pass)
   // From here on only the tags no earlier item covers count: the thread, its owner reply check and its summary.
   const thread: Thread = { ...candidate.thread, mentions: fresh }
   const includeBots = pass.includeBots
@@ -592,7 +621,7 @@ async function ingestThread(deps: IngestDeps, candidate: Candidate, pass: Pass):
   // Only a tag nobody answered yet, from a person, in a pass that changes things, can start a review.
   const mayReview = !pass.dryRun && !handled && !fromBot
   const newestTag = thread.mentions.at(-1)?.ts ?? thread.threadTs
-  const asked = mayReview ? await startReview(deps, allText, links, url, newestTag) : NOT_ASKED
+  const asked = mayReview ? await startReview(usual, allText, links, url, newestTag) : NOT_ASKED
   const repo = found.repo ?? UNROUTED
   createItems(store, threadKey, [repo], {
     source: 'mention',
@@ -757,20 +786,9 @@ const MESSAGE_LINK = /https:\/\/[\w.-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d
 const THREAD_OF_LINK = /[?&]thread_ts=(\d+\.\d+)/
 
 // The recheck of one message the owner names by its link, as the intake would run it for a new tag.
-export async function recheckLinked(
-  deps: { slack: Pick<IngestSlack, 'threadReplies'>; ownerId: string; recheck: TagRecheck['run'] },
-  link: string,
-): Promise<Recheck> {
+export async function recheckLinked(recheck: TagRecheck['run'], link: string): Promise<Recheck> {
   const [permalink, channelId, seconds, micros] = MESSAGE_LINK.exec(link) ?? []
   if (permalink === undefined || channelId === undefined) return { kind: 'refused', reason: 'Slack 글 링크가 아니에요' }
   const ts = `${seconds}.${micros}`
-  const replies = await deps.slack.threadReplies(channelId, THREAD_OF_LINK.exec(permalink)?.[1] ?? ts)
-  const message = replies.find((reply) => reply.ts === ts)
-  if (message === undefined) return { kind: 'refused', reason: '글을 찾을 수 없어요' }
-  if (!message.text.includes(`<@${deps.ownerId}>`) && !message.text.includes(`<@${deps.ownerId}|`)) {
-    return { kind: 'refused', reason: '나를 태그한 글이 아니에요' }
-  }
-  const { user, text, threadTs } = message
-  const tag: RecheckTag = { channelId, threadTs: threadTs ?? ts, ts, user, text, permalink }
-  return deps.recheck(tag)
+  return recheck({ channelId, threadTs: THREAD_OF_LINK.exec(permalink)?.[1] ?? ts, ts, permalink })
 }

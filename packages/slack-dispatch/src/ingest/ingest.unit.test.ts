@@ -1194,7 +1194,7 @@ describe('ingestMentions as a new tag about a ticket that exists', () => {
     expect(await ingestMentions(deps, real)).toMatchObject({ rechecked: 1, created: 0, sent: [] })
     expect(await ingestMentions(deps, real)).toMatchObject({ rechecked: 0, sent: [] })
     expect(asked).toHaveLength(1)
-    expect(asked[0]).toMatchObject({ channelId: 'C1', threadTs: at(5), ts: at(10), user: 'U_REPORTER' })
+    expect(asked[0]).toMatchObject({ channelId: 'C1', threadTs: at(5), ts: at(10) })
     expect(fake.posted).toStrictEqual([])
   })
 
@@ -1246,27 +1246,58 @@ describe('ingestMentions as a new tag about a ticket that exists', () => {
     expect(asked).toStrictEqual([])
   })
 
+  it('to try every new tag, and leave none of the rechecked ones for the usual flow', async () => {
+    const fake = fakeSlack([tag(10), tag(20)], THREADS)
+    const { deps, asked } = rechecking(fake)
+    expect(await ingestMentions(deps, real)).toMatchObject({ rechecked: 1, created: 0, sent: [] })
+    expect(asked.map((one) => one.ts)).toStrictEqual([at(10), at(20)])
+    expect(await ingestMentions(deps, real)).toMatchObject({ rechecked: 0, sent: [] })
+  })
+
+  it('to keep a refused tag on the usual path beside a rechecked one', async () => {
+    const fake = fakeSlack([tag(10), tag(20)], THREADS)
+    const { deps } = rechecking(fake, (ts) => (ts === at(10) ? { kind: 'refused', reason: 'x' } : made))
+    expect(await ingestMentions(deps, real)).toMatchObject({ created: 1 })
+  })
+
+  const PR = 'https://github.com/o/web-app/pull/3'
+  const linking = mention(10, { user: 'U_REPORTER', text: `PROJ-123 broke in <${PR}>` })
+
+  it.each(['made', 'refused'])('to ask the review detection once when the recheck is %s', async (kind) => {
+    let asks = 0
+    const { deps } = rechecking(fakeSlack([linking]), () => (kind === 'made' ? made : { kind: 'refused', reason: 'x' }))
+    const review = () => {
+      asks += 1
+      return Promise.resolve<Detection>({ kind: 'none' })
+    }
+    await ingestMentions({ ...deps, review }, real)
+    expect(asks).toBe(1)
+  })
+
+  it('to skip the recheck, and log it, when the review detection fails', async () => {
+    const { deps, asked } = rechecking(fakeSlack([linking]))
+    const review = () => Promise.reject(new Error('gh is down'))
+    expect(await ingestMentions({ ...deps, review }, real)).toMatchObject({ created: 1, rechecked: 0 })
+    expect(asked).toStrictEqual([])
+    expect(listEvents(deps.store).map((event) => event.type)).toContain('review_detect_failed')
+  })
+
   describe('and from the retag script', () => {
     const LINK = `https://acme.slack.com/archives/C1/p${at(10).replace('.', '')}?thread_ts=${at(5)}`
-    const reply = (text: string): SlackMessage => ({ ...message(10, 'U_REPORTER', text), threadTs: at(5) })
-    const linked = (messages: SlackMessage[], link = LINK) => {
-      const { deps, asked } = rechecking(fakeSlack([], { [`C1:${at(5)}`]: messages }))
+    const linked = (link: string) => {
+      const { deps, asked } = rechecking(fakeSlack([]))
       const run = deps.recheck?.run ?? (() => Promise.reject(new Error('no recheck')))
-      return { asked, result: recheckLinked({ slack: deps.slack, ownerId: OWNER, recheck: run }, link) }
+      return { asked, result: recheckLinked(run, link) }
     }
 
     it('to run the recheck for the linked message', async () => {
-      const { asked, result } = linked([reply(`<@${OWNER}> PROJ-123`)])
+      const { asked, result } = linked(LINK)
       expect(await result).toStrictEqual(made)
-      expect(asked[0]).toMatchObject({ channelId: 'C1', threadTs: at(5), ts: at(10), permalink: LINK })
+      expect(asked).toStrictEqual([{ channelId: 'C1', threadTs: at(5), ts: at(10), permalink: LINK }])
     })
 
-    it.each([
-      ['not a Slack link', [reply(`<@${OWNER}> PROJ-123`)], 'https://example.com/x'],
-      ['a message that is not there', [], LINK],
-      ['a message that does not tag the owner', [reply('PROJ-123')], LINK],
-    ])('to refuse %s', async (_name, messages, link) => {
-      const { asked, result } = linked(messages, link)
+    it('to refuse what is not a Slack link', async () => {
+      const { asked, result } = linked('https://example.com/x')
       expect((await result).kind).toBe('refused')
       expect(asked).toStrictEqual([])
     })

@@ -23,6 +23,7 @@ import {
   parseQaRoutes,
   parseQaSpec,
   planPrompt,
+  RECHECK_HEADING,
   replanPrompt,
   revisePrompt,
   splitVerdict,
@@ -366,7 +367,7 @@ async function planThread(ctx: Ctx, item: ItemRow, focus: readonly string[]): Pr
     ...(read.lastCommentId === undefined ? {} : { lastCommentId: read.lastCommentId }),
   })
   if (auto.recheck === undefined) return read.text
-  return `${read.text}\n\n이 티켓을 다시 태그한 Slack 글:\n${auto.recheck.text}`
+  return `${read.text}\n\n${RECHECK_HEADING}:\n${auto.recheck.text}`
 }
 
 // The prompt for a plan: the first plan, one that answers the owner's requests, or one that avoids the last failure.

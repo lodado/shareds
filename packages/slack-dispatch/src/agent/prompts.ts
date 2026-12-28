@@ -114,8 +114,11 @@ VERDICT: UNCLEAR <reason>
 VERDICT: OTHER_REPO <reason>
 BUILD: a change in this repository does what the ticket asks, and nothing is left to decide; write nothing after it. NOT_A_BUG: it works as intended. UNCLEAR: what is asked cannot be told. OTHER_REPO: the change belongs in another repository.`
 
+// The heading of the tag's message inside the data block; a failure report may follow it there.
+export const RECHECK_HEADING = '이 티켓을 다시 태그한 Slack 글'
+
 // For a ticket that a new tag asked about: it was often worked on before.
-const RECHECK_RULE = `The owner was tagged about this ticket again; the last part of the data block is that Slack message. The ticket may already be fixed in the base branch, so check the code first. Answer BUILD only when a code change is still needed in this repository. A request to deploy, release, promote or verify is not BUILD. When no code change is needed, answer NOT_A_BUG with the reason.`
+const RECHECK_RULE = `The owner was tagged about this ticket again; the data block holds that Slack message under the heading "${RECHECK_HEADING}". The ticket may already be fixed in the base branch, so check the code first. Answer BUILD only when a code change is still needed in this repository. A request to deploy, release, promote or verify is not BUILD. When no code change is needed, answer NOT_A_BUG with the reason.`
 
 export const withVerdict = (prompt: string, options: { recheck?: boolean } = {}): string => {
   const recheck = options.recheck === true ? `${RECHECK_RULE}\n\n` : ''

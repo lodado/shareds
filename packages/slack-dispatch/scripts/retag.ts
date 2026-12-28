@@ -28,6 +28,8 @@ async function retag(permalink: string): Promise<string> {
     const recheck = createTagRecheck({
       tracker: createJiraIssueTracker(jira, { extraJql: jira.extraJql }),
       items: createSqliteItemRepository(store),
+      slack,
+      ownerId,
       knownRepos: () => repos,
       slackUsers: config.jiraAutoSlackUsers,
       reporters: config.jiraAutoReporters,
@@ -35,7 +37,7 @@ async function retag(permalink: string): Promise<string> {
       maxPerDay: config.jiraAutoMaxPerDay,
       now: () => new Date(),
     })
-    const result = await recheckLinked({ slack, ownerId, recheck: recheck.run }, permalink)
+    const result = await recheckLinked(recheck.run, permalink)
     if (result.kind === 'refused') return `refused: ${result.reason}`
     return `${result.kind === 'made' ? 'made' : 'already made'}: ${result.itemKey}`
   } finally {

@@ -30,4 +30,6 @@ export interface ItemRepositoryPort {
   autoItemsWithoutSlack: () => { itemKey: string; issueKey: string }[]
   setSlackAddress: (itemKey: string, address: { slackThread: string; slackTs: string; slackUrl?: string }) => void
   log: (entry: IntakeLog) => void
+  // Runs `work`, which must not wait for anything, as one write: all of it is kept or none, and nobody writes between.
+  atomically: <T>(work: () => T) => T
 }

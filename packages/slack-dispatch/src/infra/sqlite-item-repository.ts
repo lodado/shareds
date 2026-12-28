@@ -9,6 +9,7 @@ import {
   closeTaggedTwins,
   countAutoItemsSince,
   createItems,
+  inTransaction,
   itemKeyOf,
   itemsOfSlackThread,
   listAutoItems,
@@ -28,8 +29,9 @@ export function createSqliteItemRepository(store: Store): ItemRepositoryPort {
         stage,
         createdAt,
       })),
-    // Both steps take their own transaction, as the Slack intake does; a crash between them leaves an `ingested` item
-    // that the next pass sees as known, the same as for a mention.
+    atomically: (work) => inTransaction(store, work),
+    // On its own each step takes its own transaction, as the Slack intake does; a crash between them leaves an
+    // `ingested` item that the next pass sees as known, the same as for a mention. A recheck wraps both in one.
     createTriaged: (item, triage) => {
       createItems(store, item.sourceKey, [item.repo], { source: 'mention', meta: { [item.repo]: item.meta } })
       const key = itemKeyOf(item.sourceKey, item.repo)

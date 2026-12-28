@@ -247,6 +247,8 @@ export async function createApp(deps: AppDeps): Promise<App> {
       : createTagRecheck({
           tracker,
           items: createSqliteItemRepository(store),
+          slack,
+          ownerId,
           knownRepos: () => repos.map((repo) => repo.name),
           slackUsers: config.jiraAutoSlackUsers,
           reporters: config.jiraAutoReporters,

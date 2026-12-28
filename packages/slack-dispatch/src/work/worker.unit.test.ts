@@ -2796,6 +2796,15 @@ describe('worker as a ticket tagged again in Slack', () => {
     expect(prompt).toContain('not BUILD')
   })
 
+  it('to name the tag message by its heading, so a later report after it changes nothing', async () => {
+    const { r } = recheckRig()
+    recheckItem(r.store)
+    await settle(r)
+    const prompt = r.calls[0]?.prompt ?? ''
+    expect(prompt.match(/이 티켓을 다시 태그한 Slack 글/g)).toHaveLength(2)
+    expect(prompt).not.toContain('last part of the data block')
+  })
+
   it('to build a done ticket, open the pull request and answer in the thread of the tag', async () => {
     const { r, fake } = recheckRig()
     const key = recheckItem(r.store)
