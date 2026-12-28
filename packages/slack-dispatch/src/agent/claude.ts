@@ -34,6 +34,8 @@ export interface AgentCall {
   signal?: AbortSignal
   // Run with the owner's own claude setup: their CLAUDE.md, skills, plugins, hooks and MCP servers, and the repository's.
   ownSetup?: boolean
+  // A session the owner goes on with by hand keeps the run's restrictions and tool list, not only safe mode.
+  limitedResume?: boolean
   // More environment for claude and the programs it starts.
   env?: Readonly<Record<string, string>>
 }

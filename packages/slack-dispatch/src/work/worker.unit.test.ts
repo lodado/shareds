@@ -2398,14 +2398,15 @@ describe('worker as a ticket handled without a click', () => {
     const { r } = autoRig()
     autoItem(r.store)
     await deliver(r)
-    expect(r.calls.map((call) => [call.mode, call.ownSetup])).toStrictEqual([
-      ['plan', false],
-      ['build', false],
+    expect(r.calls.map((call) => [call.mode, call.ownSetup, call.limitedResume])).toStrictEqual([
+      ['plan', false, true],
+      ['build', false, true],
     ])
     const normal = rig({ issues: fakeIssues().issues })
     item(normal.store, 'web-app', TO_PLANNING)
     await settle(normal)
     expect(normal.calls[0]?.ownSetup).toBe(true)
+    expect(normal.calls[0]?.limitedResume).toBeUndefined()
     expect(normal.calls[0]?.prompt).not.toContain('VERDICT')
   })
 

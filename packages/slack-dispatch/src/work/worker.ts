@@ -6,7 +6,7 @@
 
 import type { Agent, AgentModel, AgentResult, TabStopReason } from '../agent/claude.ts'
 import type { BuildInput } from '../agent/prompts.ts'
-import type {TicketRef} from '../cards/cards.ts';
+import type { TicketRef } from '../cards/cards.ts'
 import type { DigestMessage } from '../digest/digest.ts'
 import type { Run } from '../exec/exec.ts'
 import type { PrState } from '../github/github.ts'
@@ -34,8 +34,7 @@ import {
   buildPlanCard,
   buildPrCard,
   shownPlan,
-  shownReport
-  
+  shownReport,
 } from '../cards/cards.ts'
 import { NO_HOOKS, openPr, pushBranch, pushCheckedCommit } from '../github/github.ts'
 import {
@@ -223,6 +222,9 @@ function ticketOf(item: ItemRow): { ticket?: TicketRef } {
 
 // Nobody approved the input of an auto item, so its agents never get the owner's MCP servers, plugins or hooks.
 const ownSetupOf = (item: ItemRow, config: WorkerConfig): boolean => !isAuto(item) && config.ownSetup
+
+const resumeLimitOf = (item: ItemRow): { limitedResume?: true } =>
+  item.meta.auto === undefined ? {} : { limitedResume: true }
 
 const modelOf = (item: ItemRow): AgentModel => item.meta.model ?? DEFAULT_MODEL
 
@@ -516,6 +518,7 @@ async function planJob(ctx: Ctx, info: RunInfo): Promise<void> {
     timeoutMs: config.planTimeoutMs,
     signal: info.signal,
     ownSetup: ownSetupOf(item, config),
+    ...resumeLimitOf(item),
   })
   info.costUsd = result.costUsd
   if (!result.ok || result.text.trim() === '') {
@@ -577,7 +580,11 @@ function prBody(item: ItemRow, workspace: WorkspaceRow, report: string, qa: QaNo
 // Nobody read what an auto item's agents wrote, so its pull request holds fixed words only; the owner reads the plan,
 // the report and Visual QA on the card in the DM.
 const autoPrBody = (item: ItemRow, issueKey: string, qa: QaNote): string =>
-  `${issueKey}: ${item.meta.url ?? ''}\n\n## 검사\n구현 에이전트가 저장소의 검사를 통과했다고 보고했어요. 서비스가 다시 돌리지는 않았고, 커밋과 push의 git 훅은 껐어요.\n\n## Visual QA\nVisual QA ${QA_STATUS[qa.status]}.`
+  `${issueKey}: ${
+    item.meta.url ?? ''
+  }\n\n## 검사\n구현 에이전트가 저장소의 검사를 통과했다고 보고했어요. 서비스가 다시 돌리지는 않았고, 커밋과 push의 git 훅은 껐어요.\n\n## Visual QA\nVisual QA ${
+    QA_STATUS[qa.status]
+  }.`
 
 // The item must still be waiting for its build, and the owner must not have stopped it; checked again before each
 // step that cannot be undone.
@@ -939,6 +946,7 @@ async function buildAndDeliver(ctx: Ctx, info: RunInfo, workspace: WorkspaceRow)
     timeoutMs: config.buildTimeoutMs,
     signal: info.signal,
     ownSetup: ownSetupOf(item, config),
+    ...resumeLimitOf(item),
     // Nobody read an auto item's plan: a commit made by its build runs no hook of the repository.
     ...(item.meta.auto === undefined ? {} : { env: NO_HOOKS }),
   })
