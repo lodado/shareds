@@ -229,8 +229,9 @@ const UNREADABLE_CODES: ReadonlySet<string> = new Set(['missing_scope', 'channel
 const isUnreadable = (error: unknown): error is SlackApiError =>
   error instanceof SlackApiError && UNREADABLE_CODES.has(error.code)
 
-function skipUnreadable(deps: IngestDeps, thread: Thread, threadKey: string, code: string): ThreadOutcome {
-  const { store } = deps
+// An item made only to remember that the thread's tags were looked at: closed at once, so no digest lists it. `route`
+// says why. Returns its key.
+function createClosedItem(store: Store, threadKey: string, thread: Thread, route: string): string {
   const first = thread.mentions[0]
   createItems(store, threadKey, [UNROUTED], {
     source: 'mention',
@@ -238,7 +239,7 @@ function skipUnreadable(deps: IngestDeps, thread: Thread, threadKey: string, cod
       [UNROUTED]: {
         summary: clip(cleanSlackText(first?.text ?? ''), SUMMARY_LENGTH),
         url: first?.permalink ?? '',
-        route: '읽을 권한이 없는 대화라 건너뜀',
+        route,
         urgent: false,
         ...seenUntilOf(thread),
       },
@@ -246,6 +247,12 @@ function skipUnreadable(deps: IngestDeps, thread: Thread, threadKey: string, cod
   })
   const key = `${threadKey}#${UNROUTED}`
   applyEvent(store, key, { type: 'triage', handled: true, confident: false })
+  return key
+}
+
+function skipUnreadable(deps: IngestDeps, thread: Thread, threadKey: string, code: string): ThreadOutcome {
+  const { store } = deps
+  const key = createClosedItem(store, threadKey, thread, '읽을 권한이 없는 대화라 건너뜀')
   logEvent(store, {
     itemKey: key,
     kind: 'inbound',
@@ -475,22 +482,8 @@ function withoutAutoMessages(store: Store, channelId: string, mentions: readonly
 
 // Written down as a closed item, so the next tag of the thread is new and this one is not looked at again.
 function closeAutoThread(store: Store, candidate: Candidate): ThreadOutcome {
-  const { thread, fresh } = candidate
-  const threadKey = baseKeyOf(thread)
-  const first = fresh[0]
-  createItems(store, threadKey, [UNROUTED], {
-    source: 'mention',
-    meta: {
-      [UNROUTED]: {
-        summary: clip(cleanSlackText(first?.text ?? ''), SUMMARY_LENGTH),
-        url: first?.permalink ?? '',
-        route: '자동 처리하는 Jira 이슈의 글이라 건너뜀',
-        urgent: false,
-        ...seenUntilOf({ ...thread, mentions: fresh }),
-      },
-    },
-  })
-  applyEvent(store, `${threadKey}#${UNROUTED}`, { type: 'triage', handled: true, confident: false })
+  const thread = { ...candidate.thread, mentions: candidate.fresh }
+  createClosedItem(store, baseKeyOf(thread), thread, '자동 처리하는 Jira 이슈의 글이라 건너뜀')
   return 'autoHandled'
 }
 
