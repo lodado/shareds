@@ -84,6 +84,13 @@ test('keeps the direct workflow, review boundaries, and carry-over', async () =>
   assert.doesNotMatch(skill, /round\s*2|two\s+rounds|re-review/i)
 })
 
+test('leaves the reviewer and the round count to host rules that set them', async () => {
+  const skill = await read('skills/harness-team/SKILL.md')
+  assert.match(skill, /When\s+host\s+rules\s+set\s+who\s+reviews\s+or\s+how\s+many\s+rounds\s+run,/)
+  assert.match(skill, /follow\s+them\s+instead\s+of\s+this\s+skill's\s+own\s+pass\s+and\s+single\s+round/)
+  assert.match(skill, /the\s+checklist\s+and\s+finding\s+format\s+below\s+still\s+apply/)
+})
+
 test('lets a requested test prune through the review only on the test skill criteria', async () => {
   const skill = await read('skills/harness-team/SKILL.md')
   assert.match(skill, /no\s+weakened,\s+skipped,\s+or\s+deleted\s+checks/)
