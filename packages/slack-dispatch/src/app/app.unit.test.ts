@@ -1,5 +1,6 @@
 import type { Agent, AgentCall, AgentResult } from '../agent/claude'
 import type { Run } from '../exec/exec'
+import type { IssueTrackerPort } from '../ports/issue-tracker'
 import type { MentionMatch, SlackClient, SlackMessage } from '../slack/client'
 import type { Store } from '../store/store'
 import type { App } from './app'
@@ -63,6 +64,9 @@ interface RigOptions {
   seed?: (store: Store) => void
   // `orca repo list` answers this many times and then fails, as when Orca is closed after the service started.
   orcaAnswers?: number
+  // Settings on top of the defaults, and the tracker the service is given.
+  env?: Record<string, string>
+  issueTracker?: IssueTrackerPort
 }
 
 const ANALYSIS = {
@@ -139,7 +143,8 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
   }
   let connection: FakeConnection | undefined
   const app = await createApp({
-    config: { ...loadConfig({}, '/h'), ownerId: OWNER },
+    config: { ...loadConfig(options.env ?? {}, '/h'), ownerId: OWNER },
+    ...(options.issueTracker === undefined ? {} : { issueTracker: options.issueTracker }),
     ownerId: OWNER,
     slack,
     run,
@@ -517,5 +522,41 @@ describe('createApp as the status address of the running service', () => {
     })
     apps.push(app)
     expect(app.statusPort).toBeNull()
+  })
+})
+
+describe('createApp as a ticket from a chosen reporter', () => {
+  const made = new Date(NOW.getTime() - 11 * 60_000)
+  const issue = {
+    key: 'PROJ-123',
+    project: 'PROJ',
+    summary: 'footer link is broken',
+    description: 'the link answers 404',
+    status: 'To Do',
+    priority: null,
+    url: 'https://x.atlassian.net/browse/PROJ-123',
+    updatedAt: made,
+    reporterId: 'acc-1',
+    createdAt: made,
+  }
+  const tracker: IssueTrackerPort = {
+    assignedToMe: () => Promise.resolve([issue]),
+    findIssue: () => Promise.resolve(issue),
+    commentsOf: () => Promise.resolve([]),
+    addComment: () => Promise.resolve(),
+  }
+
+  it('to be planned with no digest and no click', async () => {
+    const r = await rig({ env: { JIRA_AUTO_REPORTERS: 'acc-1', JIRA_AUTO_REPO: 'web-app' }, issueTracker: tracker })
+    await until(() => r.agentCalls.length > 0)
+    expect(r.agentCalls[0]?.prompt).toContain('the link answers 404')
+    expect(r.agentCalls[0]?.prompt).toContain('VERDICT:')
+    expect(r.posted.some((message) => message.text.startsWith('새 항목'))).toBe(false)
+  })
+
+  it('to be listed in the digest as before while the feature is off', async () => {
+    const r = await rig({ issueTracker: tracker })
+    await until(() => r.posted.length > 0)
+    expect(listItems(r.store).map((item) => [item.stage, item.meta.auto])).toStrictEqual([['notified', undefined]])
   })
 })

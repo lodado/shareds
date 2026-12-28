@@ -9,6 +9,7 @@ import type { BuildInput } from '../agent/prompts.ts'
 import type { DigestMessage } from '../digest/digest.ts'
 import type { Run } from '../exec/exec.ts'
 import type { PrState } from '../github/github.ts'
+import type { IssueTrackerPort } from '../ports/issue-tracker.ts'
 import type { QaOutcome, RunQa } from '../qa/qa.ts'
 import type { SlackClient } from '../slack/client.ts'
 import type { ItemRow, Store } from '../store/store.ts'
@@ -20,9 +21,11 @@ import {
   parseBuildResult,
   parseQaRoutes,
   parseQaSpec,
+  parseVerdict,
   planPrompt,
   replanPrompt,
   revisePrompt,
+  withVerdict,
 } from '../agent/prompts.ts'
 import {
   buildDirectStartCard,
@@ -35,6 +38,7 @@ import {
 import { openPr, pushBranch } from '../github/github.ts'
 import {
   commitProblem,
+  committedFiles,
   createWorktree,
   installDependencies,
   removeWorktree,
@@ -43,15 +47,17 @@ import {
   statusForStage,
   worktreeNameFor,
 } from '../orca/worktree.ts'
+import { CommentUncertain } from '../ports/issue-tracker.ts'
 import { clip, escapeMrkdwn } from '../slack/blocks.ts'
 import { redact } from '../store/redact.ts'
-import { applyEvent, getItem, issueCard, listItems, logEvent } from '../store/store.ts'
+import { applyEvent, getItem, issueCard, listItems, logEvent, setAutoMeta } from '../store/store.ts'
 import {
   beginRun,
   cleanupKeys,
   countActiveRuns,
   endRun,
   getWorkspace,
+  hasLogged,
   listRuns,
   pendingInstruction,
   RESTARTED_DETAIL,
@@ -62,6 +68,7 @@ import {
   spentOnItem,
   STOPPED_DETAIL,
 } from '../store/work.ts'
+import { newestReporterComment, readAutoIssue } from '../usecases/ingest-issues.ts'
 import { checkReviewMerge, fixJob, REVIEW_CHECK_MS, reviewJob } from './review-work.ts'
 import { ensureSessionFree } from './session-free.ts'
 
@@ -112,6 +119,8 @@ export interface WorkerDeps {
   mergeLocks?: Set<string>
   // Whether a claude of the session runs now (the owner's, in an Orca tab after a Ctrl+C); not asked when not given.
   sessionBusy?: (sessionId: string) => Promise<boolean>
+  // Where the tickets of auto items are read and commented on, and whose comments count.
+  issues?: { tracker: IssueTrackerPort; reporters: readonly string[] }
 }
 
 export interface Worker {
@@ -142,6 +151,8 @@ const CLEANUP_RETRY_MS = 5 * 60_000
 const PR_CHECK_MS = 10 * 60_000
 const BRANCH_PREFIX = /^origin\//
 const TITLE_LENGTH = 70
+// Comments and links are added to a ticket after it is made, so the plan of an auto item waits for them.
+const AUTO_PLAN_DELAY_MS = 10 * 60_000
 const REASON_LENGTH = 500
 
 type Kind = 'plan' | 'build'
@@ -193,6 +204,9 @@ function lastBuildFailure(store: Store, itemKey: string): string {
   const failed = listRuns(store, itemKey).filter((run) => run.kind === 'build' && isRealFailure(run))
   return failed.at(-1)?.detail ?? ''
 }
+
+// Nobody approved the input of an auto item, so its agents never get the owner's MCP servers, plugins or hooks.
+const ownSetupOf = (item: ItemRow, config: WorkerConfig): boolean => item.meta.auto === undefined && config.ownSetup
 
 const modelOf = (item: ItemRow): AgentModel => item.meta.model ?? DEFAULT_MODEL
 
@@ -307,6 +321,20 @@ async function failRun(ctx: Ctx, info: RunInfo, result: AgentResult | undefined,
   await failItem(ctx, info.item.key, reason)
 }
 
+// The thread of the item. An auto item's is its ticket, and what the plan was made from is remembered.
+async function planThread(ctx: Ctx, item: ItemRow, focus: readonly string[]): Promise<string> {
+  const { auto } = item.meta
+  if (auto === undefined) return ctx.deps.loadThread(item, focus)
+  const { issues } = ctx.deps
+  if (issues === undefined) throw new Error('Jira 설정이 없어서 티켓을 읽을 수 없어요')
+  const read = await readAutoIssue(issues.tracker, auto.issueKey, issues.reporters)
+  setAutoMeta(ctx.deps.store, item.key, {
+    ...(auto.slackTs === undefined ? read.slack : {}),
+    ...(read.lastCommentId === undefined ? {} : { lastCommentId: read.lastCommentId }),
+  })
+  return read.text
+}
+
 // The prompt for a plan: the first plan, one that answers the owner's requests, or one that avoids the last failure.
 function planText(ctx: Ctx, item: ItemRow, workspace: WorkspaceRow, thread: string): string {
   const { store } = ctx.deps
@@ -324,6 +352,10 @@ function planText(ctx: Ctx, item: ItemRow, workspace: WorkspaceRow, thread: stri
   })
 }
 
+// An auto item is built with no click only when the plan says to and the owner never asked to change it.
+const buildsUnasked = (store: Store, item: ItemRow, plan: string): boolean =>
+  item.meta.auto !== undefined && !hasLogged(store, item.key, 'revise_text') && parseVerdict(plan) === 'BUILD'
+
 async function finishPlan(ctx: Ctx, info: RunInfo, result: AgentResult, answeredRequest: number): Promise<void> {
   const { store } = ctx.deps
   const { item, signal } = info
@@ -335,6 +367,12 @@ async function finishPlan(ctx: Ctx, info: RunInfo, result: AgentResult, answered
   }
   setPlan(store, item.key, result.text)
   endRun(store, info.runId, { type: 'finish', ok: true, valid: true }, { costUsd: result.costUsd, detail: 'planned' })
+  if (buildsUnasked(store, item, result.text)) {
+    applyEvent(store, item.key, { type: 'plan_ready', current: true })
+    applyEvent(store, item.key, { type: 'approve', owner: true, card: 'plan', fresh: true })
+    await syncBoard(ctx, item.key)
+    return
+  }
   const cardId = issueCard(store, item.key, 'plan')
   const ref = await post(
     ctx,
@@ -417,11 +455,12 @@ async function planJob(ctx: Ctx, info: RunInfo): Promise<void> {
   }
   const workspace = await ensureWorkspace(ctx, item)
   const asked = pendingInstruction(store, item.key)
-  const thread = await ctx.deps.loadThread(item, asked?.tags ?? [])
+  const thread = await planThread(ctx, item, asked?.tags ?? [])
   const answeredRequest = asked?.id ?? 0
+  const prompt = planText(ctx, item, workspace, thread)
   const result = await agent({
     cwd: workspace.path,
-    prompt: planText(ctx, item, workspace, thread),
+    prompt: item.meta.auto === undefined ? prompt : withVerdict(prompt),
     sessionId: workspace.sessionId,
     resume: sessionStarted(store, item.key),
     mode: 'plan',
@@ -429,7 +468,7 @@ async function planJob(ctx: Ctx, info: RunInfo): Promise<void> {
     maxBudgetUsd: info.budget,
     timeoutMs: config.planTimeoutMs,
     signal: info.signal,
-    ownSetup: config.ownSetup,
+    ownSetup: ownSetupOf(item, config),
   })
   info.costUsd = result.costUsd
   if (!result.ok || result.text.trim() === '') {
@@ -489,6 +528,17 @@ function assertActive(ctx: Ctx, info: RunInfo): void {
   if (info.signal.aborted || stage !== 'implementing') throw new AgentAborted()
 }
 
+// The folder itself too: a link named .github would stand for one.
+const WORKFLOW_FOLDER = /^\.github(?:\/|$)/i
+
+// What is under .github/ runs on the server with the repository's secrets, and nobody read an auto item's change.
+async function refuseWorkflowChanges(run: Run, workspace: WorkspaceRow): Promise<void> {
+  const files = await committedFiles(run, workspace.path, workspace.baseRef)
+  if (files.some((file) => WORKFLOW_FOLDER.test(file))) {
+    throw new Error('커밋이 .github/ 아래를 바꿔서 push하지 않았어요. 워크트리에서 직접 확인해 주세요.')
+  }
+}
+
 // Pushes the branch and opens the pull request, when the worker is allowed to. Otherwise the commit stays local.
 async function deliver(
   ctx: Ctx,
@@ -501,6 +551,7 @@ async function deliver(
   if (!config.prEnabled) return null
   // An earlier try got as far as opening the pull request.
   if (workspace.prUrl !== null) return workspace.prUrl
+  if (info.item.meta.auto !== undefined) await refuseWorkflowChanges(run, workspace)
   assertActive(ctx, info)
   await pushBranch(run, workspace.path, workspace.branch, workspace.baseRef)
   assertActive(ctx, info)
@@ -521,11 +572,82 @@ const ORIGIN_THREAD = /^(?:slack|dm):([A-Z0-9]+):(\d+\.\d+)(?::\d+\.\d+)?$/
 
 const urlIsSafeToPost = (url: string): boolean => /^https:\/\/[^\s<>|]+$/.test(url)
 
+const autoComment = (prUrl: string): string => `수정 PR을 올렸습니다: ${prUrl}. 아직 머지 전입니다.`
+
+// Sends one comment of an auto item unless it was sent before. A failure is told to the owner and nothing more.
+async function sendOnce(
+  ctx: Ctx,
+  item: ItemRow,
+  kind: { type: string; where: string },
+  send: () => Promise<unknown>,
+): Promise<void> {
+  const { store } = ctx.deps
+  const sent = `${kind.type}_sent`
+  const uncertain = `${kind.type}_uncertain`
+  if (hasLogged(store, item.key, sent) || hasLogged(store, item.key, uncertain)) return
+  try {
+    await send()
+    logEvent(store, { itemKey: item.key, kind: 'system', type: sent, payload: {} })
+  } catch (error) {
+    const unknown = error instanceof CommentUncertain
+    logEvent(store, {
+      itemKey: item.key,
+      kind: 'system',
+      type: unknown ? uncertain : `${kind.type}_failed`,
+      payload: { error: errorText(error) },
+    })
+    const said = unknown
+      ? `${kind.where} 댓글이 달렸는지 알 수 없어요. 다시 보내지 않으니 직접 확인해 주세요.`
+      : `${kind.where} 댓글을 달지 못했어요: ${escapeMrkdwn(clip(redact(errorText(error)), REASON_LENGTH))}`
+    await notifyOwner(ctx, item, `${escapeMrkdwn(item.meta.auto?.issueKey ?? item.key)}: ${said}`)
+  }
+}
+
+// The fixed comment on the ticket and, when its Slack message is known, in that thread.
+async function commentOnAutoItem(ctx: Ctx, item: ItemRow, prUrl: string): Promise<void> {
+  const { auto } = item.meta
+  if (auto === undefined) return
+  const text = autoComment(prUrl)
+  await sendOnce(ctx, item, { type: 'auto_jira_comment', where: 'Jira' }, async () => {
+    if (ctx.deps.issues === undefined) throw new Error('Jira 설정이 없어요')
+    await ctx.deps.issues.tracker.addComment(auto.issueKey, text, prUrl)
+  })
+  const [channel, threadTs] = auto.slackThread?.split(':') ?? []
+  if (channel === undefined || threadTs === undefined) return
+  await sendOnce(ctx, item, { type: 'auto_thread_reply', where: 'Slack 쓰레드' }, () =>
+    ctx.deps.slack.postMessage({ channel, text, threadTs }),
+  )
+}
+
+// What the pull request card says when the reporter wrote more after the plan was made.
+async function newCommentNotice(ctx: Ctx, item: ItemRow): Promise<string | undefined> {
+  const { auto } = item.meta
+  const { issues, store } = ctx.deps
+  if (auto === undefined || issues === undefined) return undefined
+  try {
+    const newest = await newestReporterComment(issues.tracker, auto.issueKey, issues.reporters)
+    if (newest === undefined || Number(newest) <= Number(auto.lastCommentId ?? 0)) return undefined
+    return '구현을 시작한 뒤 보고자의 새 코멘트가 달렸어요. 머지 전에 확인해 주세요.'
+  } catch (error) {
+    logEvent(store, {
+      itemKey: item.key,
+      kind: 'system',
+      type: 'issue_comments_failed',
+      payload: { error: errorText(error) },
+    })
+    return undefined
+  }
+}
+
 // Says in the thread the work came from that it is done, with the link of the pull request. Only fixed words and the
 // address are sent: that thread may be read by other people, so nothing the agent wrote goes there. A failure is
 // logged and told to the owner, because the bot may not be allowed to write in that channel.
 async function replyInOrigin(ctx: Ctx, item: ItemRow, prUrl: string | null): Promise<void> {
   if (prUrl === null || !urlIsSafeToPost(prUrl)) return
+  if (item.meta.auto !== undefined) {
+    await commentOnAutoItem(ctx, item, prUrl)
+    return
+  }
   const match = ORIGIN_THREAD.exec(item.threadKey)
   const channel = match?.[1]
   const threadTs = match?.[2]
@@ -561,7 +683,8 @@ async function notifyOwner(ctx: Ctx, item: ItemRow, text: string): Promise<void>
 
 async function finishBuild(ctx: Ctx, info: RunInfo, result: AgentResult, report: string, qa: QaNote): Promise<void> {
   const { store } = ctx.deps
-  const { item } = info
+  // Read again: the Slack address of an auto item may have been found while it was built.
+  const item = getItem(store, info.item.key) ?? info.item
   const workspace = getWorkspace(store, item.key)
   if (workspace === undefined) throw new Error(`item ${item.key} has no workspace`)
   assertActive(ctx, info)
@@ -580,7 +703,9 @@ async function finishBuild(ctx: Ctx, info: RunInfo, result: AgentResult, report:
   }
   await syncBoard(ctx, item.key)
   try {
-    await post(ctx, buildPrCard({ itemKey: item.key, repo: item.repo, prUrl, report, qa: qaCardLine(qa) }))
+    const notice = await newCommentNotice(ctx, item)
+    const card = { itemKey: item.key, repo: item.repo, prUrl, report, qa: qaCardLine(qa) }
+    await post(ctx, buildPrCard(notice === undefined ? card : { ...card, notice }))
   } catch (error) {
     logEvent(store, { itemKey: item.key, kind: 'system', type: 'notify_failed', payload: { error: errorText(error) } })
   }
@@ -668,7 +793,7 @@ async function buildAndDeliver(ctx: Ctx, info: RunInfo, workspace: WorkspaceRow)
     maxBudgetUsd: info.budget,
     timeoutMs: config.buildTimeoutMs,
     signal: info.signal,
-    ownSetup: config.ownSetup,
+    ownSetup: ownSetupOf(item, config),
   })
   info.costUsd = result.costUsd
   const verdict = parseBuildResult(result.text)
@@ -783,9 +908,14 @@ async function startOne(ctx: Ctx, item: ItemRow, kind: Kind): Promise<void> {
   launch(ctx, item, kind, Math.min(kind === 'plan' ? config.planBudgetUsd : config.buildBudgetUsd, remaining))
 }
 
+// An auto item whose ticket is too new stays in planning and takes no run.
+const tooNew = (ctx: Ctx, item: ItemRow): boolean =>
+  item.meta.auto !== undefined && ctx.deps.now() < Date.parse(item.meta.auto.createdAt) + AUTO_PLAN_DELAY_MS
+
 async function startReady(ctx: Ctx, stage: 'planning' | 'implementing'): Promise<void> {
   for (const item of listItems(ctx.deps.store, { stage })) {
-    if (!ctx.jobs.has(item.key)) await startOne(ctx, item, stage === 'planning' ? 'plan' : 'build')
+    if (!ctx.jobs.has(item.key) && !tooNew(ctx, item))
+      await startOne(ctx, item, stage === 'planning' ? 'plan' : 'build')
   }
 }
 

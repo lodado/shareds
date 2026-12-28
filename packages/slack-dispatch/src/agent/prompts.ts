@@ -106,6 +106,30 @@ Rules for request, cause and plan:
 - plan: the fix, one step per line, each naming the file or the check.
 Set "recommend" to true only if the request is clear, asks for a code change in this repository, and is small enough for one automatic change. Set it to false for a question, a discussion, anything that needs a product or design decision, and anything unclear. Keep why under 80 characters.`
 
+// Asked of the plan of a ticket nobody reads before it is built: the worker builds only on BUILD.
+const VERDICT_RULE = `The last line of your reply must be your verdict on the ticket, one of:
+VERDICT: BUILD
+VERDICT: NOT_A_BUG <reason>
+VERDICT: UNCLEAR <reason>
+VERDICT: OTHER_REPO <reason>
+BUILD: a change in this repository does what the ticket asks, and nothing is left to decide; write nothing after it. NOT_A_BUG: it works as intended. UNCLEAR: what is asked cannot be told. OTHER_REPO: the change belongs in another repository.`
+
+export const withVerdict = (prompt: string): string => `${prompt}\n\n${VERDICT_RULE}`
+
+export type Verdict = 'BUILD' | 'NOT_A_BUG' | 'UNCLEAR' | 'OTHER_REPO'
+
+const VERDICTS: readonly Verdict[] = ['BUILD', 'NOT_A_BUG', 'UNCLEAR', 'OTHER_REPO']
+
+const VERDICT_LINE = /^VERDICT: (?:(BUILD)|(NOT_A_BUG|UNCLEAR|OTHER_REPO)(?: (?!\|).*)?)$/
+
+// Only the last line that says anything counts; one that is missing or written otherwise is UNCLEAR.
+export function parseVerdict(plan: string): Verdict {
+  const last = plan.trimEnd().split('\n').at(-1)?.trim() ?? ''
+  const match = VERDICT_LINE.exec(last)
+  const word = match?.[1] ?? match?.[2]
+  return VERDICTS.find((verdict) => verdict === word) ?? 'UNCLEAR'
+}
+
 export interface PlanInput {
   repo: string
   base: string

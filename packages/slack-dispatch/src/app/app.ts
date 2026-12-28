@@ -204,6 +204,8 @@ export async function createApp(deps: AppDeps): Promise<App> {
     run,
     agent: deps.workAgent ?? deps.agent,
     ...(deps.sessionBusy === undefined ? {} : { sessionBusy: deps.sessionBusy }),
+    // Also with the feature off, so an item made before it was turned off can still be read.
+    ...(tracker === undefined ? {} : { issues: { tracker, reporters: config.jiraAutoReporters } }),
     slack,
     ownerId,
     config: settings,
@@ -293,6 +295,12 @@ export async function createApp(deps: AppDeps): Promise<App> {
           items: createSqliteItemRepository(store),
           route: { knownRepos: repos.map((repo) => repo.name) },
           projectRepos: deps.projectRepos?.() ?? {},
+          auto: {
+            reporters: config.jiraAutoReporters,
+            repo: config.jiraAutoRepo,
+            maxPerDay: config.jiraAutoMaxPerDay,
+            now: deps.now,
+          },
         },
         { since },
       )

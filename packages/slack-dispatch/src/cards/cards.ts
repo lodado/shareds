@@ -138,6 +138,8 @@ export interface PrCardInput {
   report: string
   // One line on Visual QA: that it passed, or why it was skipped.
   qa: string
+  // Something the owner should look at before merging.
+  notice?: string
 }
 
 function prCardBody(input: PrCardInput): { head: string; buttons: ActionElement[]; note: string } {
@@ -165,7 +167,7 @@ export function buildPrCard(input: PrCardInput): DigestMessage {
     { type: 'header', text: { type: 'plain_text', text: title } },
     section(`${body.head}\n${escapeMrkdwn(shownReport(input.report))}`),
     { type: 'actions', block_id: `pr:${input.itemKey}`.slice(0, 255), elements: body.buttons },
-    context(body.note),
+    context(input.notice === undefined ? body.note : `${input.notice}\n${body.note}`),
   ]
   return { text: title, blocks }
 }

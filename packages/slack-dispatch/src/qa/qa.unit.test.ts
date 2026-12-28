@@ -379,6 +379,8 @@ describe('createQaRunner as a repository with Playwright end-to-end tests', () =
     await r.qa(input({ spec: SPEC }))
     expect(r.judgeCalls).toHaveLength(1)
     expect(r.judgeCalls[0]).toMatchObject({ cwd: shotsDir, mode: 'qa', model: 'sonnet', maxBudgetUsd: 1 })
+    // The judge of a ticket nobody approved must never get the owner's setup; it is never asked for at all.
+    expect(r.judgeCalls[0]?.ownSetup).toBeUndefined()
     const prompt = r.judgeCalls[0]?.prompt ?? ''
     expect(prompt).toContain(`${shotsDir}/1-dialog-open.png (${SPEC}, 1-dialog-open.png)`)
     expect(prompt).toContain(`${shotsDir}/2-dialog-duplicate-names.png (${SPEC}, 2-dialog-duplicate-names.png)`)

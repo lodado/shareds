@@ -199,6 +199,27 @@ export async function commitProblem(
   return ahead.stdout.trim() === '0' ? 'the agent made no commit' : undefined
 }
 
+// The files any commit of the branch touched, also one that a later commit took back: all of them are pushed.
+export async function committedFiles(run: Run, path: string, baseRef: string): Promise<string[]> {
+  const { stdout } = await run('git', [
+    '-C',
+    path,
+    '-c',
+    'core.quotePath=false',
+    'log',
+    '-m',
+    '--format=',
+    '--name-only',
+    '--no-renames',
+    `${baseRef}..HEAD`,
+  ])
+  // Git still quotes a name with a quote or a control character in it.
+  return stdout
+    .split('\n')
+    .map((line) => line.replace(/^"/, ''))
+    .filter((line) => line !== '')
+}
+
 const INSTALL_TIMEOUT_MS = 15 * 60_000
 
 interface Installer {
