@@ -43,8 +43,9 @@ other workflows and explicit user requests retain their own delegation rules.
 Work is risky when it touches state, ordering, permission, or money logic, authentication, payments, data migration or
 deletion, concurrency or retries, or irreversible side effects, regardless of file count. For risky work, review-only
 tasks, or a review the user asked for, perform a separate review pass using the checklist below and disclose that the
-review was not independent. An existing domain workflow controls its own review procedure; do not add duplicate reviews.
-Review-only tasks make no edits.
+review was not independent. When host rules set who reviews or how many rounds run, follow them instead of this skill's
+own pass and single round; the checklist and finding format below still apply. An existing domain workflow controls its
+own review procedure; do not add duplicate reviews. Review-only tasks make no edits.
 
 ## Final review
 
