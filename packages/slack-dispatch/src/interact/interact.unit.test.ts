@@ -708,6 +708,7 @@ const summaryOf = (overrides: Partial<Awaited<ReturnType<InteractDeps['catchUp']
   handledByOwner: 0,
   skippedBots: 0,
   skippedUnreadable: 0,
+  autoHandled: 0,
   retagged: 0,
   reviewed: 0,
   failedThreads: 0,

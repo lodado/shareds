@@ -1,5 +1,6 @@
 import type { Agent, AgentCall, AgentResult } from '../agent/claude'
 import type { Run } from '../exec/exec'
+import type { IssueTrackerPort } from '../ports/issue-tracker'
 import type { MentionMatch, SlackClient, SlackMessage } from '../slack/client'
 import type { Store } from '../store/store'
 import type { App } from './app'
@@ -63,6 +64,9 @@ interface RigOptions {
   seed?: (store: Store) => void
   // `orca repo list` answers this many times and then fails, as when Orca is closed after the service started.
   orcaAnswers?: number
+  // Settings on top of the defaults, and the tracker the service is given.
+  env?: Record<string, string>
+  issueTracker?: IssueTrackerPort
 }
 
 const ANALYSIS = {
@@ -139,7 +143,8 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
   }
   let connection: FakeConnection | undefined
   const app = await createApp({
-    config: { ...loadConfig({}, '/h'), ownerId: OWNER },
+    config: { ...loadConfig(options.env ?? {}, '/h'), ownerId: OWNER },
+    ...(options.issueTracker === undefined ? {} : { issueTracker: options.issueTracker }),
     ownerId: OWNER,
     slack,
     run,
@@ -517,5 +522,120 @@ describe('createApp as the status address of the running service', () => {
     })
     apps.push(app)
     expect(app.statusPort).toBeNull()
+  })
+})
+
+describe('createApp as a ticket from a chosen reporter', () => {
+  const made = new Date(NOW.getTime() - 11 * 60_000)
+  const issue = {
+    key: 'PROJ-123',
+    project: 'PROJ',
+    summary: 'footer link is broken',
+    description: 'the link answers 404',
+    status: 'To Do',
+    priority: null,
+    url: 'https://x.atlassian.net/browse/PROJ-123',
+    updatedAt: made,
+    reporterId: 'acc-1',
+    creatorId: 'acc-1',
+    assigneeId: 'acc-owner',
+    done: false,
+    createdAt: made,
+  }
+  const tracker: IssueTrackerPort = {
+    assignedToMe: () => Promise.resolve([issue]),
+    findIssue: () => Promise.resolve(issue),
+    commentsOf: () => Promise.resolve([]),
+    addComment: () => Promise.resolve(),
+    changelogOf: () => Promise.resolve([]),
+    myAccountId: () => Promise.resolve('acc-owner'),
+  }
+
+  it('to be planned with no digest and no click', async () => {
+    const r = await rig({ env: { JIRA_AUTO_REPORTERS: 'acc-1', JIRA_AUTO_REPO: 'web-app' }, issueTracker: tracker })
+    await until(() => r.agentCalls.length > 0)
+    expect(r.agentCalls[0]?.prompt).toContain('the link answers 404')
+    expect(r.agentCalls[0]?.prompt).toContain('VERDICT:')
+    expect(r.posted.some((message) => message.text.startsWith('새 항목'))).toBe(false)
+  })
+
+  it('to be listed in the digest as before while the feature is off', async () => {
+    const r = await rig({ issueTracker: tracker })
+    await until(() => r.posted.length > 0)
+    expect(listItems(r.store).map((item) => [item.stage, item.meta.auto])).toStrictEqual([['notified', undefined]])
+  })
+})
+
+describe('createApp as the tracker polled between two looks at Slack', () => {
+  const env = {
+    JIRA_AUTO_REPORTERS: 'acc-1',
+    JIRA_AUTO_REPO: 'web-app',
+    POLL_INTERVAL_SECONDS: '3600',
+    JIRA_POLL_INTERVAL_SECONDS: '30',
+  }
+  const ticket = (reporter: string) => ({
+    key: 'PROJ-7',
+    project: 'PROJ',
+    summary: 'footer link is broken',
+    description: 'the link answers 404',
+    status: 'To Do',
+    priority: null,
+    url: 'https://x.atlassian.net/browse/PROJ-7',
+    updatedAt: NOW,
+    reporterId: reporter,
+    creatorId: reporter,
+    assigneeId: 'acc-owner',
+    done: false,
+    createdAt: NOW,
+  })
+
+  const laterTicket = (reporter: string) => {
+    const found: ReturnType<typeof ticket>[] = []
+    const queries: Date[] = []
+    const tracker: IssueTrackerPort = {
+      assignedToMe: (query) => {
+        queries.push(query.since)
+        return Promise.resolve(found)
+      },
+      findIssue: () => Promise.resolve(ticket(reporter)),
+      commentsOf: () => Promise.resolve([]),
+      addComment: () => Promise.resolve(),
+      changelogOf: () => Promise.resolve([]),
+      myAccountId: () => Promise.resolve('acc-owner'),
+    }
+    return { tracker, queries, arrive: () => found.push(ticket(reporter)) }
+  }
+
+  it.each([
+    ['no extra look at Slack for a ticket handled without a click', 'acc-1', 0],
+    ['an extra look at Slack for a ticket to choose', 'acc-other', 1],
+  ])('to take %s', async (_name, reporter, extra) => {
+    const later = laterTicket(reporter)
+    const r = await rig({ env, issueTracker: later.tracker })
+    await vi.advanceTimersByTimeAsync(1000)
+    const before = r.searches.length
+    later.arrive()
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(listItems(r.store)).toHaveLength(1)
+    expect(r.searches.length - before).toBe(extra)
+  })
+
+  it('to look back as far as the mention poll does', async () => {
+    const later = laterTicket('acc-1')
+    await rig({
+      env,
+      issueTracker: later.tracker,
+      searchError: new Error('slack is down'),
+      seed: (store) => {
+        vi.setSystemTime(new Date(2026, 9, 22, 18, 0, 0))
+        logEvent(store, { kind: 'system', type: 'poll_ok', payload: {} })
+        vi.setSystemTime(NOW)
+      },
+    })
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(later.queries.length).toBeGreaterThan(1)
+    expect(new Set(later.queries.map((since) => since.getTime()))).toStrictEqual(
+      new Set([new Date(2026, 9, 22, 17, 50, 0).getTime()]),
+    )
   })
 })

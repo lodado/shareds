@@ -24,6 +24,7 @@ import {
   digestItems,
   getItem,
   itemsOfSlackThread,
+  listAutoItems,
   logEvent,
   markMentionSeen,
   pendingForDigest,
@@ -80,10 +81,12 @@ interface Counts {
   retagged: number
   // Threads that asked for a pull request review: the review item was started, and the thread is not in the digest.
   reviewed: number
+  // Threads whose only new tag is the message a ticket that is handled by itself links: not in the digest.
+  autoHandled: number
 }
 
 // A thread that was found and left out of the digest, with the reason, so the owner can still see that it exists.
-export type SkipReason = 'answered' | 'unreadable' | 'known' | 'retold' | 'review'
+export type SkipReason = 'answered' | 'unreadable' | 'known' | 'retold' | 'review' | 'auto'
 
 export interface SkippedThread {
   url: string
@@ -196,6 +199,7 @@ const SKIPPED_REASON: Partial<Record<ThreadOutcome, SkipReason>> = {
   alreadyKnown: 'known',
   retagged: 'retold',
   reviewed: 'review',
+  autoHandled: 'auto',
 }
 
 function skippedOf(thread: Thread, reason: SkipReason): SkippedThread {
@@ -225,8 +229,9 @@ const UNREADABLE_CODES: ReadonlySet<string> = new Set(['missing_scope', 'channel
 const isUnreadable = (error: unknown): error is SlackApiError =>
   error instanceof SlackApiError && UNREADABLE_CODES.has(error.code)
 
-function skipUnreadable(deps: IngestDeps, thread: Thread, threadKey: string, code: string): ThreadOutcome {
-  const { store } = deps
+// An item made only to remember that the thread's tags were looked at: closed at once, so no digest lists it. `route`
+// says why. Returns its key.
+function createClosedItem(store: Store, threadKey: string, thread: Thread, route: string): string {
   const first = thread.mentions[0]
   createItems(store, threadKey, [UNROUTED], {
     source: 'mention',
@@ -234,7 +239,7 @@ function skipUnreadable(deps: IngestDeps, thread: Thread, threadKey: string, cod
       [UNROUTED]: {
         summary: clip(cleanSlackText(first?.text ?? ''), SUMMARY_LENGTH),
         url: first?.permalink ?? '',
-        route: '읽을 권한이 없는 대화라 건너뜀',
+        route,
         urgent: false,
         ...seenUntilOf(thread),
       },
@@ -242,6 +247,12 @@ function skipUnreadable(deps: IngestDeps, thread: Thread, threadKey: string, cod
   })
   const key = `${threadKey}#${UNROUTED}`
   applyEvent(store, key, { type: 'triage', handled: true, confident: false })
+  return key
+}
+
+function skipUnreadable(deps: IngestDeps, thread: Thread, threadKey: string, code: string): ThreadOutcome {
+  const { store } = deps
+  const key = createClosedItem(store, threadKey, thread, '읽을 권한이 없는 대화라 건너뜀')
   logEvent(store, {
     itemKey: key,
     kind: 'inbound',
@@ -267,6 +278,8 @@ interface Candidate {
 
 interface Pass {
   includeBots: boolean
+  // Read once a pass.
+  autoMessages: ReadonlySet<string>
   dryRun: boolean
 }
 
@@ -459,10 +472,36 @@ function prLinkMeta(links: readonly string[], from: string, reviewed: boolean): 
   return ref === undefined ? {} : { prLink: { url: ref.url, from } }
 }
 
+// `<channel>:<ts>` of the messages the auto items under way stand for. A failed or finished one stands for none: a tag
+// of its message is a new request.
+const isUnderWay = (stage: Stage): boolean => stage !== 'failed' && !FINISHED_STAGES.has(stage)
+
+function autoMessagesOf(store: Store): ReadonlySet<string> {
+  return new Set(
+    listAutoItems(store)
+      .filter((item) => isUnderWay(item.stage))
+      .flatMap(({ meta: { auto } }) =>
+        auto?.slackTs === undefined ? [] : [`${auto.slackThread?.split(':')[0]}:${auto.slackTs}`],
+      ),
+  )
+}
+
+// Written down as a closed item, so the next tag of the thread is new and this one is not looked at again.
+function closeAutoThread(store: Store, candidate: Candidate): ThreadOutcome {
+  const thread = { ...candidate.thread, mentions: candidate.fresh }
+  createClosedItem(store, baseKeyOf(thread), thread, '자동 처리하는 Jira 이슈의 글이라 건너뜀')
+  return 'autoHandled'
+}
+
 async function ingestThread(deps: IngestDeps, candidate: Candidate, pass: Pass): Promise<ThreadOutcome> {
   const { store, slack, ownerId, route } = deps
-  const { existing, fresh } = candidate
-  if (fresh.length === 0) return 'alreadyKnown'
+  const { existing } = candidate
+  // A tag that is exactly such a message asks for nothing new.
+  const fresh = candidate.fresh.filter((mention) => !pass.autoMessages.has(`${candidate.thread.channelId}:${mention.ts}`))
+  if (fresh.length === 0) {
+    // An earlier item of the thread covers it already; the address alone keeps it out from now on.
+    return candidate.fresh.length > 0 && existing.length === 0 ? closeAutoThread(store, candidate) : 'alreadyKnown'
+  }
   const open = existing.findLast((item) => !FINISHED_STAGES.has(item.stage))
   if (open !== undefined) return tellRetag(deps, fresh, open, pass)
   // From here on only the tags no earlier item covers count: the thread, its owner reply check and its summary.
@@ -577,6 +616,7 @@ export async function ingestMentions(deps: IngestDeps, options: IngestOptions): 
     skippedUnreadable: 0,
     retagged: 0,
     reviewed: 0,
+    autoHandled: 0,
     failedThreads: 0,
     cutThreads: 0,
     skipped: [],
@@ -608,11 +648,13 @@ export async function ingestMentions(deps: IngestDeps, options: IngestOptions): 
     logEvent(store, { kind: 'system', type: 'threads_cut', payload: { cut: summary.cutThreads, limit } })
   }
 
+  const autoMessages = autoMessagesOf(store)
   for (const candidate of threads) {
     const { thread } = candidate
     try {
       const outcome = await ingestThread(deps, candidate, {
         includeBots: options.includeBots ?? false,
+        autoMessages,
         dryRun: options.dryRun,
       })
       summary[outcome] += 1

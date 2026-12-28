@@ -4,13 +4,16 @@ import type { MentionMatch, SlackMessage } from '../slack/client'
 import type { Store } from '../store/store'
 import type { IngestDeps, IngestSlack } from './ingest'
 import { afterEach, describe, expect, it } from 'vitest'
+import { createSqliteItemRepository } from '../infra/sqlite-item-repository'
 import { SlackApiError } from '../slack/client'
 import {
   applyEvent,
   closeStore,
+  createItems,
   getItem,
   listEvents,
   listItems,
+  markMentionSeen,
   openStore,
   setReview,
   setRunChoice,
@@ -1044,5 +1047,117 @@ describe('ingestMentions as a later tag that links a pull request in a thread un
     clock.now = clockAt(600)
     await ingestMentions(deps, real)
     expect(JSON.stringify(fake.posted.at(-1)?.blocks)).not.toContain('item.review')
+  })
+})
+
+describe('ingestMentions as a tag an auto item already stands for', () => {
+  function withAutoItem(deps: IngestDeps, ts: string): void {
+    createSqliteItemRepository(deps.store).createTriaged(
+      {
+        sourceKey: 'jira:PROJ-1',
+        repo: 'web-app',
+        meta: {
+          auto: { issueKey: 'PROJ-1', createdAt: SINCE.toISOString(), slackThread: `C1:${at(5)}`, slackTs: ts },
+        },
+      },
+      { handled: false, confident: true },
+    )
+  }
+
+  it('to close the linked message as handled, with no digest', async () => {
+    const fake = fakeSlack([mention(10, { threadTs: at(5) })], { [`C1:${at(5)}`]: [message(5, 'U_OTHER', 'bug')] })
+    const deps = setup(fake)
+    withAutoItem(deps, at(10))
+    const summary = await ingestMentions(deps, real)
+    expect(summary).toMatchObject({ created: 0, autoHandled: 1, sent: [] })
+    expect(getItem(deps.store, `slack:C1:${at(5)}#unrouted`)?.stage).toBe('skipped')
+    expect(fake.posted).toStrictEqual([])
+    expect(await ingestMentions(deps, real)).toMatchObject({ autoHandled: 0, sent: [] })
+  })
+
+  it('to still tell the next tag in the same thread', async () => {
+    const matches = [mention(10, { threadTs: at(5) })]
+    const fake = fakeSlack(matches, { [`C1:${at(5)}`]: [message(5, 'U_OTHER', 'bug')] })
+    const deps = setup(fake)
+    withAutoItem(deps, at(10))
+    await ingestMentions(deps, real)
+    matches.push(mention(20, { threadTs: at(5) }))
+    const summary = await ingestMentions(deps, real)
+    expect(summary).toMatchObject({ created: 1 })
+    expect(summary.sent).toHaveLength(1)
+  })
+
+  it('to leave a tag in another channel alone', async () => {
+    const fake = fakeSlack([mention(10, { channelId: 'C2' })])
+    const deps = setup(fake)
+    withAutoItem(deps, at(10))
+    expect(await ingestMentions(deps, real)).toMatchObject({ created: 1, autoHandled: 0 })
+  })
+
+  const LINK = (ts: string) => `https://acme.slack.com/archives/C1/p${ts.replace('.', '')}?thread_ts=${at(5)}`
+
+  function taggedFirst(deps: IngestDeps, ts: string): void {
+    createItems(deps.store, `slack:C1:${at(5)}`, ['web-app'], {
+      meta: { 'web-app': { url: LINK(ts), seenUntil: ts } },
+    })
+    applyEvent(deps.store, `slack:C1:${at(5)}#web-app`, { type: 'triage', handled: false, confident: false })
+  }
+
+  const stageOfTag = (deps: IngestDeps) => getItem(deps.store, `slack:C1:${at(5)}#web-app`)?.stage
+
+  it('to close an item made from the tag before the ticket, with an event', () => {
+    const deps = setup(fakeSlack([]))
+    taggedFirst(deps, at(10))
+    withAutoItem(deps, at(10))
+    expect(stageOfTag(deps)).toBe('declined')
+    expect(listEvents(deps.store).map((event) => event.type)).toContain('auto_duplicate_closed')
+  })
+
+  it('to close it when the address is found after the ticket was taken in', () => {
+    const deps = setup(fakeSlack([]))
+    taggedFirst(deps, at(10))
+    const items = createSqliteItemRepository(deps.store)
+    const auto = { issueKey: 'PROJ-1', createdAt: SINCE.toISOString() }
+    const key = items.createTriaged(
+      { sourceKey: 'jira:PROJ-1', repo: 'web-app', meta: { auto } },
+      { handled: false, confident: true },
+    )
+    expect(stageOfTag(deps)).toBe('notified')
+    items.setSlackAddress(key, { slackThread: `C1:${at(5)}`, slackTs: at(10) })
+    expect(stageOfTag(deps)).toBe('declined')
+  })
+
+  it('to keep an item that covers more tags than that message', () => {
+    const deps = setup(fakeSlack([]))
+    taggedFirst(deps, at(10))
+    markMentionSeen(deps.store, `slack:C1:${at(5)}#web-app`, at(30))
+    withAutoItem(deps, at(10))
+    expect(stageOfTag(deps)).toBe('notified')
+  })
+
+  it.each(['failed', 'declined', 'merged', 'skipped'])('to make an item for the tag when the auto item is %s', async (stage) => {
+    const deps = setup(fakeSlack([mention(10, { threadTs: at(5) })], { [`C1:${at(5)}`]: [message(5, 'U_OTHER', 'bug')] }))
+    withAutoItem(deps, at(10))
+    deps.store.db.prepare('UPDATE items SET stage = ?').run(stage)
+    expect(await ingestMentions(deps, real)).toMatchObject({ created: 1, autoHandled: 0 })
+  })
+
+  it('to keep taking tags in when the meta of one row is damaged', async () => {
+    const deps = setup(fakeSlack([mention(10)]))
+    createItems(deps.store, 'dm:D1:1.1', ['web-app'])
+    deps.store.db.prepare("UPDATE items SET meta = 'not json'").run()
+    expect(await ingestMentions(deps, real)).toMatchObject({ created: 1 })
+  })
+
+  it('to read the auto items once a pass, however many threads it has', async () => {
+    const deps = setup(fakeSlack([mention(10), mention(20), mention(30)]))
+    const prepare = deps.store.db.prepare.bind(deps.store.db)
+    let reads = 0
+    deps.store.db.prepare = (sql: string) => {
+      if (sql.includes('$.auto.issueKey')) reads += 1
+      return prepare(sql)
+    }
+    await ingestMentions(deps, real)
+    expect(reads).toBe(1)
   })
 })

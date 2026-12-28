@@ -24,6 +24,13 @@ export interface Config {
   statusPort: number | null
   // Whether the plan and the build run with the owner's own claude setup. Off unless OWN_SETUP is exactly 1.
   ownSetup: boolean
+  // The Atlassian account ids whose tickets are planned, built and opened as a pull request without a click; empty is
+  // off.
+  jiraAutoReporters: string[]
+  // The repo those tickets are about.
+  jiraAutoRepo: string
+  // How many tickets a day are handled that way; the rest are listed in the digest.
+  jiraAutoMaxPerDay: number
 }
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -40,6 +47,13 @@ function wholeNumber(value: string | undefined, min: number, fallback: number): 
 }
 
 const DEFAULT_STATUS_PORT = 9814
+const DEFAULT_AUTO_PER_DAY = 10
+
+const listOf = (value: string | undefined): string[] =>
+  (value ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
 
 // A port from 1024 up, or 0 to switch the address off; anything else is the default.
 function statusPortOf(value: string | undefined): number | null {
@@ -63,6 +77,9 @@ export function loadConfig(env: Env, home = homedir()): Config {
     statusPort: statusPortOf(env.STATUS_PORT),
     // Only an exact 1 turns it on: it gives up the protection of `--restricted`, so a typo must not enable it.
     ownSetup: env.OWN_SETUP === '1',
+    jiraAutoReporters: listOf(env.JIRA_AUTO_REPORTERS),
+    jiraAutoRepo: (env.JIRA_AUTO_REPO ?? '').trim(),
+    jiraAutoMaxPerDay: wholeNumber(env.JIRA_AUTO_MAX_PER_DAY, 0, DEFAULT_AUTO_PER_DAY),
   }
 }
 

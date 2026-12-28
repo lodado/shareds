@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { escapeMrkdwn } from '../slack/blocks'
 import {
+  buildDirectStartCard,
   buildFailedCard,
   buildPlanCard,
   buildPrCard,
@@ -310,5 +311,66 @@ describe('buildReviewReport as the one message about a finished review', () => {
     const text = JSON.stringify(buildReviewReport({ ...input, merged: true, reason: 'GitHub에서 직접 머지됐어요' }))
     expect(text).toContain('참고: GitHub에서 직접 머지됐어요')
     expect(text).not.toContain('멈춘 이유')
+  })
+})
+
+const PR = 'https://github.com/acme/web-app/pull/7'
+
+describe('the cards of a ticket handled without a click', () => {
+  it('to show the verdict above a plan too long to show whole', () => {
+    const card = buildPlanCard({
+      itemKey: KEY,
+      cardId: 1,
+      repo: 'web-app',
+      plan: 'x'.repeat(9000),
+      threadUrl: '',
+      verdict: 'UNCLEAR no steps',
+    })
+    expect(JSON.stringify(card.blocks[1])).toContain('UNCLEAR no steps')
+  })
+
+  it('to say why there is no retry button', () => {
+    const card = buildFailedCard({ itemKey: KEY, repo: 'web-app', reason: 'r', canRetry: false, retryCannotHelp: true })
+    expect(JSON.stringify(card.blocks)).toContain('다시 시도해도')
+    expect(JSON.stringify(card.blocks)).not.toContain('한도를 다 썼어요')
+  })
+})
+
+describe('the cards that say which ticket they are about', () => {
+  const ticket = {
+    title: '[PROJ-123] button <is> grey',
+    url: 'https://x.atlassian.net/browse/PROJ-123',
+    threadUrl: 'https://acme.slack.com/archives/C042/p1700000000123456',
+  }
+  const link = '<https://x.atlassian.net/browse/PROJ-123|[PROJ-123] button &lt;is&gt; grey>'
+  const threadLink = '<https://acme.slack.com/archives/C042/p1700000000123456|Slack 쓰레드>'
+  const texts = (blocks: readonly unknown[]) => JSON.stringify(blocks)
+
+  it.each([
+    ['plan', buildPlanCard({ itemKey: KEY, cardId: 1, repo: 'web-app', plan: 'p', threadUrl: ticket.url, ticket })],
+    [
+      'start',
+      buildDirectStartCard({
+        itemKey: KEY,
+        cardId: 1,
+        repo: 'web-app',
+        plan: 'p',
+        threadUrl: ticket.url,
+        path: '/wt/a',
+        branch: 'b',
+        ticket,
+      }),
+    ],
+    ['pull request', buildPrCard({ itemKey: KEY, repo: 'web-app', prUrl: PR, report: 'r', qa: 'q', ticket })],
+    ['failed', buildFailedCard({ itemKey: KEY, repo: 'web-app', reason: 'r', canRetry: true, ticket })],
+  ])('to link the ticket and its thread on the %s card, and call neither the other', (_name, card) => {
+    expect(texts(card.blocks)).toContain(link)
+    expect(texts(card.blocks)).toContain(threadLink)
+    expect(texts(card.blocks)).not.toContain('원본: ')
+  })
+
+  it('to leave a card without a ticket as it was', () => {
+    const card = buildFailedCard({ itemKey: KEY, repo: 'web-app', reason: 'r', canRetry: true })
+    expect(card.blocks).toHaveLength(3)
   })
 })

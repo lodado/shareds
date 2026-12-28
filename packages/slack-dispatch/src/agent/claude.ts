@@ -34,6 +34,8 @@ export interface AgentCall {
   signal?: AbortSignal
   // Run with the owner's own claude setup: their CLAUDE.md, skills, plugins, hooks and MCP servers, and the repository's.
   ownSetup?: boolean
+  // A session the owner goes on with by hand keeps the run's restrictions and tool list, not only safe mode.
+  limitedResume?: boolean
   // More environment for claude and the programs it starts.
   env?: Readonly<Record<string, string>>
 }
@@ -170,7 +172,7 @@ const toolNames = (tools: readonly string[]): string[] => [
 // commands except the ones named by `--tools`, and keeps the file tools inside the working folder. The owner's own
 // settings matter here: `allow: ["Bash"]` in them made every command run despite the exact list below, in safe mode too
 // (checked live, 2026-10-23). The runs that need the owner's skills ask for `ownSetup` and give that protection up.
-const setupFlags = (call: AgentCall): string[] =>
+export const setupFlags = (call: AgentCall): string[] =>
   call.ownSetup === true ? [] : ['--safe-mode', '--restricted', '--tools', toolNames(MODE_TOOLS[call.mode]).join(',')]
 
 // `stream-json` prints every message as it comes, one JSON object a line, and ends with the same result object.

@@ -252,11 +252,20 @@ describe('createTabAgent as a run in an Orca tab of its worktree', () => {
   })
 
   it.each([
-    ['without the owner setup, in safe mode again', false, `claude '--resume' '${SESSION}' '--safe-mode'\n`],
-    ['with the owner setup, as it ran', true, `claude '--resume' '${SESSION}'\n`],
-  ])('to open the session for the owner %s', async (_name, ownSetup, resume) => {
+    [
+      'without the owner setup, in safe mode again',
+      { ownSetup: false },
+      `claude '--resume' '${SESSION}' '--safe-mode'\n`,
+    ],
+    ['with the owner setup, as it ran', { ownSetup: true }, `claude '--resume' '${SESSION}'\n`],
+    [
+      'of a run that asks for it, with the same limits again',
+      { ownSetup: false, limitedResume: true },
+      `claude '--resume' '${SESSION}' '--safe-mode' '--restricted' '--tools' 'Read,Glob,Grep'\n`,
+    ],
+  ])('to open the session for the owner %s', async (_name, setup, resume) => {
     const r = rig({ open: finishing(result('ok', 0.1), '0 0') })
-    await r.agent(call({ ownSetup }))
+    await r.agent(call(setup))
     expect(read(r.dirs[0] ?? '', 'run.sh')).toContain(resume)
   })
 

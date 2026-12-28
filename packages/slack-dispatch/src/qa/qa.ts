@@ -27,6 +27,8 @@ export interface QaInput {
   spec?: string | null
   budgetUsd: number
   signal: AbortSignal
+  // Set when no person reviewed the plan.
+  unreviewed?: boolean
 }
 
 export type QaOutcome =
@@ -192,7 +194,7 @@ async function takeShots(
 async function judge(deps: QaDeps, input: QaInput, shots: readonly Screenshot[], shotsDir: string): Promise<QaOutcome> {
   const result = await deps.agent({
     cwd: shotsDir,
-    prompt: judgePrompt(input.plan, shots),
+    prompt: judgePrompt(input.plan, shots, { unreviewed: input.unreviewed }),
     sessionId: deps.newSessionId(),
     resume: false,
     mode: 'qa',

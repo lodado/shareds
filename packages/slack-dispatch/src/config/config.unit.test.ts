@@ -49,6 +49,9 @@ describe('loadConfig as the places the bot keeps its state', () => {
       prEnabled: false,
       statusPort: 9814,
       ownSetup: false,
+      jiraAutoReporters: [],
+      jiraAutoRepo: '',
+      jiraAutoMaxPerDay: 10,
     })
   })
 
@@ -69,6 +72,9 @@ describe('loadConfig as the places the bot keeps its state', () => {
       prEnabled: false,
       statusPort: 9814,
       ownSetup: false,
+      jiraAutoReporters: [],
+      jiraAutoRepo: '',
+      jiraAutoMaxPerDay: 10,
     })
   })
 
@@ -229,5 +235,28 @@ describe('parseJiraProjectRepos as the project map written in .env', () => {
 
   it('to be empty when unset', () => {
     expect(parseJiraProjectRepos(undefined)).toStrictEqual({})
+  })
+})
+
+describe('loadConfig as the tickets handled without a click', () => {
+  it('to be off with no reporters, no repo and ten a day by default', () => {
+    const config = loadConfig({}, '/h')
+    expect([config.jiraAutoReporters, config.jiraAutoRepo, config.jiraAutoMaxPerDay]).toStrictEqual([[], '', 10])
+  })
+
+  it('to be the listed account ids, the repo and the daily limit', () => {
+    const config = loadConfig(
+      { JIRA_AUTO_REPORTERS: ' acc-1, acc:2 ,,', JIRA_AUTO_REPO: ' web-app ', JIRA_AUTO_MAX_PER_DAY: '3' },
+      '/h',
+    )
+    expect([config.jiraAutoReporters, config.jiraAutoRepo, config.jiraAutoMaxPerDay]).toStrictEqual([
+      ['acc-1', 'acc:2'],
+      'web-app',
+      3,
+    ])
+  })
+
+  it.each(['', 'x', '-1', '1.5'])('to be ten a day for the limit %j', (value) => {
+    expect(loadConfig({ JIRA_AUTO_MAX_PER_DAY: value }, '/h').jiraAutoMaxPerDay).toBe(10)
   })
 })

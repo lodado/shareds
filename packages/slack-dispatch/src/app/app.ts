@@ -204,6 +204,8 @@ export async function createApp(deps: AppDeps): Promise<App> {
     run,
     agent: deps.workAgent ?? deps.agent,
     ...(deps.sessionBusy === undefined ? {} : { sessionBusy: deps.sessionBusy }),
+    // Also with the feature off, so an item made before it was turned off can still be read.
+    ...(tracker === undefined ? {} : { issues: { tracker, reporters: config.jiraAutoReporters } }),
     slack,
     ownerId,
     config: settings,
@@ -293,6 +295,12 @@ export async function createApp(deps: AppDeps): Promise<App> {
           items: createSqliteItemRepository(store),
           route: { knownRepos: repos.map((repo) => repo.name) },
           projectRepos: deps.projectRepos?.() ?? {},
+          auto: {
+            reporters: config.jiraAutoReporters,
+            repo: config.jiraAutoRepo,
+            maxPerDay: config.jiraAutoMaxPerDay,
+            now: deps.now,
+          },
         },
         { since },
       )
@@ -303,16 +311,6 @@ export async function createApp(deps: AppDeps): Promise<App> {
     }
   }
 
-  // The tracker cannot call in, so it is asked more often than Slack is. A new issue sends its digest right away
-  // instead of waiting for the next mention pass.
-  const pollIssues = async (): Promise<void> => {
-    if (repos.length === 0) await refreshRepos()
-    const since = startOfDay(deps.now(), config.ingestDays)
-    await serial(async () => {
-      if ((await ingestTrackerIssues(since)) > 0) await ingestMentions(ingestDeps(), { since, dryRun: false })
-    })
-  }
-
   // What the status address says about polling.
   // `goodAt` is the end of the last pass that read every thread it found; the next pass looks back from there.
   const poll: { at: string | null; error: string | null; failures: number; goodAt: Date | null } = {
@@ -321,6 +319,17 @@ export async function createApp(deps: AppDeps): Promise<App> {
     failures: 0,
     goodAt: null,
   }
+  // The tracker cannot call in, so it is asked more often than Slack is. A new issue sends its digest right away
+  // instead of waiting for the next mention pass.
+  const pollIssues = async (): Promise<void> => {
+    if (repos.length === 0) await refreshRepos()
+    // The same window as the mention poll, so a ticket made while the machine was off is not left for the digest.
+    const since = pollSince(deps.now(), config.ingestDays, poll.goodAt ?? lastSystemEventAt(store, 'poll_ok'))
+    await serial(async () => {
+      if ((await ingestTrackerIssues(since)) > 0) await ingestMentions(ingestDeps(), { since, dryRun: false })
+    })
+  }
+
   // A pause longer than this between two good passes is told to the owner: a few polling intervals, and not less than
   // half an hour, so a slow pass or a short sleep is not taken for a night with the machine off.
   const gapNoticeMs = Math.max(GAP_NOTICE_MS, 3 * config.pollIntervalMs)

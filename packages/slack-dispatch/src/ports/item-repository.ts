@@ -20,6 +20,12 @@ export interface ItemRepositoryPort {
   // Whether any item was already made from this source.
   isKnown: (sourceKey: string) => boolean
   // Makes the item and records the triage in one step. Returns the new item's key.
-  createTriaged: (item: NewIntakeItem, triage: { handled: boolean }) => string
+  // `confident` lets the item go on to its plan without waiting for the owner.
+  createTriaged: (item: NewIntakeItem, triage: { handled: boolean; confident?: boolean }) => string
+  // How many auto items were made at or after this moment.
+  autoItemsSince: (since: Date) => number
+  // The auto items still under way whose Slack message is not known yet.
+  autoItemsWithoutSlack: () => { itemKey: string; issueKey: string }[]
+  setSlackAddress: (itemKey: string, address: { slackThread: string; slackTs: string; slackUrl?: string }) => void
   log: (entry: IntakeLog) => void
 }

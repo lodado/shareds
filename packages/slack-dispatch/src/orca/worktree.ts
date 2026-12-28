@@ -199,6 +199,43 @@ export async function commitProblem(
   return ahead.stdout.trim() === '0' ? 'the agent made no commit' : undefined
 }
 
+// What the commits of `range` changed, read so that nothing in the worktree can change the answer: no replaced objects,
+// grafts, text converters, external diff programs or colours.
+async function logOf(run: Run, path: string, range: string, args: readonly string[]): Promise<string> {
+  const { stdout } = await run(
+    'git',
+    ['--no-replace-objects', '-C', path, '-c', 'core.quotePath=false', 'log', '-m', '--no-color', ...args, range],
+    { env: { GIT_GRAFT_FILE: '/dev/null' } },
+  )
+  return stdout
+}
+
+// Every file a commit of the range touched, also one a later commit put back.
+export async function committedFiles(run: Run, path: string, range: string): Promise<string[]> {
+  const stdout = await logOf(run, path, range, ['--format=', '--name-only', '--no-renames'])
+  // Git still quotes a name with a quote or a control character in it.
+  return stdout
+    .split('\n')
+    .map((line) => line.replace(/^"/, ''))
+    .filter((line) => line !== '')
+}
+
+// Every line a commit of the range added, also one a later commit took out: the history is what gets pushed.
+export async function committedLines(run: Run, path: string, range: string): Promise<string> {
+  const stdout = await logOf(run, path, range, [
+    '--format=',
+    '-p',
+    '--unified=0',
+    '--text',
+    '--no-textconv',
+    '--no-ext-diff',
+  ])
+  return stdout
+    .split('\n')
+    .filter((line) => line.startsWith('+'))
+    .join('\n')
+}
+
 const INSTALL_TIMEOUT_MS = 15 * 60_000
 
 interface Installer {

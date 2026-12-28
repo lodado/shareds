@@ -1,9 +1,23 @@
 // ItemRepositoryPort on the SQLite store. Items from an outside source are made as mentions: work somebody else asked
 // for, which waits for the owner's approval in a digest, the same as a Slack mention.
 
+import type { Stage } from '../machine/machine.ts'
 import type { ItemRepositoryPort } from '../ports/item-repository.ts'
 import type { Store } from '../store/store.ts'
-import { applyEvent, createItems, itemKeyOf, itemsOfThread, logEvent } from '../store/store.ts'
+import {
+  applyEvent,
+  closeTaggedTwins,
+  countAutoItemsSince,
+  createItems,
+  itemKeyOf,
+  itemsOfThread,
+  listAutoItems,
+  logEvent,
+  setAutoMeta,
+} from '../store/store.ts'
+
+// The stages an auto item is in before its pull request.
+const BEFORE_PR: ReadonlySet<Stage> = new Set(['ingested', 'notified', 'planning', 'planned', 'implementing'])
 
 export function createSqliteItemRepository(store: Store): ItemRepositoryPort {
   return {
@@ -13,9 +27,21 @@ export function createSqliteItemRepository(store: Store): ItemRepositoryPort {
     createTriaged: (item, triage) => {
       createItems(store, item.sourceKey, [item.repo], { source: 'mention', meta: { [item.repo]: item.meta } })
       const key = itemKeyOf(item.sourceKey, item.repo)
-      // Policy: outside work always waits for the owner's approval, however sure the routing is.
-      applyEvent(store, key, { type: 'triage', handled: triage.handled, confident: false })
+      // Policy: outside work waits for the owner's approval unless the owner chose beforehand to skip it (auto items).
+      applyEvent(store, key, { type: 'triage', handled: triage.handled, confident: triage.confident === true })
+      const { slackThread, slackTs } = item.meta.auto ?? {}
+      if (slackThread !== undefined && slackTs !== undefined) closeTaggedTwins(store, { slackThread, slackTs })
       return key
+    },
+    autoItemsSince: (since) => countAutoItemsSince(store, since),
+    autoItemsWithoutSlack: () =>
+      listAutoItems(store).flatMap((item) => {
+        const { auto } = item.meta
+        if (auto === undefined || auto.slackTs !== undefined || !BEFORE_PR.has(item.stage)) return []
+        return [{ itemKey: item.key, issueKey: auto.issueKey }]
+      }),
+    setSlackAddress: (itemKey, address) => {
+      setAutoMeta(store, itemKey, address)
     },
     log: (entry) => {
       logEvent(store, {
