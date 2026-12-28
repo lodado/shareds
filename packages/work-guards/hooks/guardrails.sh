@@ -4,7 +4,7 @@
 # must never brick the shell. It is a safety net for disasters, not a linter.
 # Blocking = exit 2 (Claude Code convention: stderr shown to model, tool call denied).
 #
-# Deliberately NOT blocked (too many legit uses; left to the `guardrails` skill):
+# Deliberately NOT blocked (too many legit uses):
 #   rm -rf ./node_modules, rm -rf .next, git push --force (feature branch),
 #   DROP TABLE, git reset --hard, truncate.
 
@@ -19,7 +19,11 @@ cmd=""
 if command -v jq >/dev/null 2>&1; then
   cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 fi
-# fallback: grep raw payload if jq missing/failed
+# without jq, python3 reads the JSON
+if [ -z "$cmd" ] && command -v python3 >/dev/null 2>&1; then
+  cmd="$(printf '%s' "$payload" | python3 -c 'import json, sys; print((json.load(sys.stdin).get("tool_input") or {}).get("command") or "")' 2>/dev/null || true)"
+fi
+# last resort: grep the raw payload, where the JSON quotes hide some of the patterns below
 [ -z "$cmd" ] && cmd="$payload"
 
 block() {
@@ -43,8 +47,9 @@ printf '%s' "$c" | grep -Eq ':\(\)\s*\{[^}]*:\s*[|&]\s*:' && block "fork bomb"
 while IFS= read -r seg; do
   [ -z "$seg" ] && continue
   if printf '%s' "$seg" | grep -Eiq '(^|[[:space:]])rm[[:space:]][^|;&]*(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|-r[[:space:]]+-f|-f[[:space:]]+-r|--recursive|--force)'; then
-    # catastrophic targets: / , /* , ~ , ~/ , $HOME , ${HOME} , /* at fs root dirs
-    printf '%s' "$seg" | grep -Eq '(^|[[:space:]])(/|/\*|~|~/|"?\$\{?HOME\}?"?|/(bin|etc|usr|var|lib|boot|sys|root|home|opt)(/\*)?)([[:space:]]|$)' \
+    # catastrophic targets, quoted or not: / , ~ , $HOME , ${HOME} , a root folder, a user's home;
+    # each also with a trailing / or /*
+    printf '%s' "$seg" | grep -Eq '(^|[[:space:]])["'"'"']?(/\*?|(~|\$\{?HOME\}?|/(bin|etc|usr|var|lib|boot|sys|root|home|opt|Users)|/(home|Users)/[^/[:space:]"'"'"']+)["'"'"']?(/\*?)?)["'"'"']?([[:space:]]|$)' \
       && block "rm -rf on a system-critical / home / root path"
   fi
 done <<< "$(printf '%s' "$c" | tr ';&|' '\n\n\n')"

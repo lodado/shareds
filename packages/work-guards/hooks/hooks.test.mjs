@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  accessSync,
+  constants,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -19,7 +30,7 @@ const env = Object.fromEntries(
 )
 
 /** Runs every hook that hooks.json registers for this event and tool, as Claude Code would. */
-function fire(event, toolName, toolInput) {
+function fire(event, toolName, toolInput, extraEnv = {}) {
   const runs = hooks[event]
     .filter(({ matcher }) => new RegExp(`^(${matcher})$`).test(toolName))
     .flatMap((group) => group.hooks)
@@ -27,9 +38,11 @@ function fire(event, toolName, toolInput) {
       spawnSync('bash', ['-c', command], {
         input: JSON.stringify({ tool_name: toolName, tool_input: toolInput }),
         encoding: 'utf8',
-        env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT },
+        env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, ...extraEnv },
       }),
     )
+  // A hook that could not start or was killed has no exit status; it must not count as silent.
+  for (const run of runs) assert.equal(typeof run.status, 'number', String(run.error ?? run.signal))
   return {
     ran: runs.length,
     status: Math.max(0, ...runs.map((run) => run.status)),
@@ -37,14 +50,53 @@ function fire(event, toolName, toolInput) {
   }
 }
 
+/** A PATH with everything the hooks can use except jq. */
+function pathWithoutJq() {
+  const bin = path.join(scratch, 'bin-without-jq')
+  mkdirSync(bin)
+  const seen = new Set(['jq'])
+  for (const dir of env.PATH.split(path.delimiter)) {
+    let names = []
+    try {
+      names = readdirSync(dir)
+    } catch {
+      continue // a PATH entry that does not exist
+    }
+    for (const name of names) {
+      if (seen.has(name)) continue
+      try {
+        accessSync(path.join(dir, name), constants.X_OK)
+      } catch {
+        continue // not executable, so not a command
+      }
+      seen.add(name)
+      symlinkSync(path.join(dir, name), path.join(bin, name))
+    }
+  }
+  return bin
+}
+
 describe('guardrails as a check on shell commands', () => {
-  const bash = (command) => fire('PreToolUse', 'Bash', { command })
+  const bash = (command, extraEnv) => fire('PreToolUse', 'Bash', { command }, extraEnv)
 
   for (const command of [
     'rm -rf /',
     'rm -rf ~',
     'cd x && rm -fr $HOME',
+    'sudo rm -rf /',
+    'rm -rf "/"',
+    "rm -rf '/etc'",
+    'rm -rf /etc/',
+    'rm -rf ~/*',
+    'rm -rf "$HOME/"',
+    'rm -rf /Users',
+    'rm -rf /Users/someone',
+    'rm -rf /home/someone/',
+    ':(){ :|:& };:',
     'mkfs.ext4 /dev/sda1',
+    'dd if=/dev/zero of=/dev/disk2',
+    'echo x > /dev/sda',
+    'chmod -R 777 /',
     'psql -c "DROP DATABASE app"',
   ]) {
     it(`to be a refusal of ${command}`, () => {
@@ -54,7 +106,22 @@ describe('guardrails as a check on shell commands', () => {
     })
   }
 
-  for (const command of ['rm -rf ./node_modules', 'rm -rf .next && ls /', 'git push --force', 'git status']) {
+  it('to be the same without jq', () => {
+    const withoutJq = { PATH: pathWithoutJq() }
+    assert.equal(bash('cd x && rm -rf $HOME', withoutJq).status, 2)
+    assert.equal(bash('rm -rf /', withoutJq).status, 2)
+    assert.deepEqual(bash('rm -rf .next', withoutJq), { ran: 1, status: 0, stderr: '' })
+  })
+
+  for (const command of [
+    'rm -rf ./node_modules',
+    'rm -rf .next && ls /',
+    'rm -rf /Users/someone/project/dist',
+    'rm -rf ~/project/dist',
+    'rm -rf "$HOME/project/dist"',
+    'git push --force',
+    'git status',
+  ]) {
     it(`to be silent about ${command}`, () => {
       assert.deepEqual(bash(command), { ran: 1, status: 0, stderr: '' })
     })
@@ -62,11 +129,13 @@ describe('guardrails as a check on shell commands', () => {
 })
 
 describe('no-fable-subagent as a check on delegated work', () => {
-  it('to be a refusal of a Fable subagent', () => {
-    const result = fire('PreToolUse', 'Agent', { model: 'fable', prompt: 'review' })
-    assert.equal(result.status, 2)
-    assert.match(result.stderr, /Fable subagent blocked/)
-  })
+  for (const tool of ['Agent', 'Task']) {
+    it(`to be a refusal of a Fable subagent through ${tool}`, () => {
+      const result = fire('PreToolUse', tool, { model: 'fable', prompt: 'review' })
+      assert.equal(result.status, 2)
+      assert.match(result.stderr, /Fable subagent blocked/)
+    })
+  }
 
   it('to be a refusal of a workflow script that starts one', () => {
     const script = "agent('x', { model: 'claude-fable-5-2' })"
@@ -96,10 +165,24 @@ describe('no-ctx-background as a check on Context Mode', () => {
 describe('oracle-test-guard as a check on written tests', () => {
   const write = (file, content) => fire('PostToolUse', 'Write', { file_path: path.join(scratch, file), content })
 
-  it('to be a report of a weak assertion with its line', () => {
-    const result = write('a.test.ts', 'const a = 1\nexpect(a).toBeTruthy()\n') // oracle-ok: input for the guard
+  for (const [name, line] of [
+    ['toBeTruthy', 'expect(a).toBeTruthy()'], // oracle-ok: input for the guard
+    ['toBeDefined', 'expect(a).toBeDefined()'], // oracle-ok: input for the guard
+    ['toBeGreaterThan', 'expect(a).toBeGreaterThan(0)'], // oracle-ok: input for the guard
+  ]) {
+    it(`to be a report of ${name} with its line`, () => {
+      const result = write('a.test.ts', `const a = 1\n${line}\n`)
+      assert.equal(result.status, 2)
+      assert.ok(result.stderr.includes(`L2: ${name}`), result.stderr)
+    })
+  }
+
+  it('to be a report of a weak assertion that an Edit puts in', () => {
+    const file = path.join(scratch, 'a.spec.tsx')
+    const input = { file_path: file, old_string: 'x', new_string: 'expect(a).toBeTruthy()' } // oracle-ok: input for the guard
+    const result = fire('PostToolUse', 'Edit', input)
     assert.equal(result.status, 2)
-    assert.match(result.stderr, /L2: toBeTruthy/)
+    assert.match(result.stderr, /L1: toBeTruthy/)
   })
 
   for (const [name, file, content] of [
@@ -131,9 +214,9 @@ describe('format-code as a formatter of edited files', () => {
     return file
   }
 
-  function edit(file, text) {
+  function edit(file, text, extraEnv) {
     writeFileSync(file, text)
-    const { status } = fire('PostToolUse', 'Edit', { file_path: file })
+    const { status } = fire('PostToolUse', 'Edit', { file_path: file }, extraEnv)
     return { status, text: readFileSync(file, 'utf8') }
   }
 
@@ -148,5 +231,26 @@ describe('format-code as a formatter of edited files', () => {
   it('to be left alone when the committed file was never formatted', () => {
     const file = repo('unformatted', { config: true, committed: '* one\n' })
     assert.deepEqual(edit(file, '* one\n* two\n'), { status: 0, text: '* one\n* two\n' })
+  })
+
+  it('to be formatted when the committed file was already clean', () => {
+    const file = repo('clean', { config: false, committed: '- one\n' })
+    assert.deepEqual(edit(file, '* one\n* two\n'), { status: 0, text: '- one\n- two\n' })
+  })
+
+  it('to be left to the project when it registers the same hook', () => {
+    const file = repo('own-hook', { config: true })
+    const project = path.dirname(file)
+    const copy = path.join(project, '.claude/hooks/format-code.sh')
+    mkdirSync(path.dirname(copy), { recursive: true })
+    copyFileSync(path.join(ROOT, 'hooks/format-code.sh'), copy)
+    const source = readFileSync(copy, 'utf8')
+    const skipBlock = /^# >>> skip-when-project-formats$[\s\S]*?^# <<< skip-when-project-formats$\n/m
+    assert.match(source, skipBlock)
+    writeFileSync(copy, source.replace(skipBlock, ''))
+    const command = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/format-code.sh'
+    const settings = { hooks: { PostToolUse: [{ matcher: 'Edit|Write', hooks: [{ type: 'command', command }] }] } }
+    writeFileSync(path.join(project, '.claude/settings.json'), JSON.stringify(settings))
+    assert.deepEqual(edit(file, '* one\n', { CLAUDE_PROJECT_DIR: project }), { status: 0, text: '* one\n' })
   })
 })
