@@ -19,9 +19,9 @@ cmd=""
 if command -v jq >/dev/null 2>&1; then
   cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 fi
-# without jq, python3 reads the JSON
+# without jq, python3 reads the JSON (-I: never import a json.py from the project folder)
 if [ -z "$cmd" ] && command -v python3 >/dev/null 2>&1; then
-  cmd="$(printf '%s' "$payload" | python3 -c 'import json, sys; print((json.load(sys.stdin).get("tool_input") or {}).get("command") or "")' 2>/dev/null || true)"
+  cmd="$(printf '%s' "$payload" | python3 -I -c 'import json, sys; print((json.load(sys.stdin).get("tool_input") or {}).get("command") or "")' 2>/dev/null || true)"
 fi
 # last resort: grep the raw payload, where the JSON quotes hide some of the patterns below
 [ -z "$cmd" ] && cmd="$payload"

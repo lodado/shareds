@@ -30,7 +30,7 @@ const env = Object.fromEntries(
 )
 
 /** Runs every hook that hooks.json registers for this event and tool, as Claude Code would. */
-function fire(event, toolName, toolInput, extraEnv = {}) {
+function fire(event, toolName, toolInput, extraEnv = {}, cwd = ROOT) {
   const runs = hooks[event]
     .filter(({ matcher }) => new RegExp(`^(${matcher})$`).test(toolName))
     .flatMap((group) => group.hooks)
@@ -38,6 +38,7 @@ function fire(event, toolName, toolInput, extraEnv = {}) {
       spawnSync('bash', ['-c', command], {
         input: JSON.stringify({ tool_name: toolName, tool_input: toolInput }),
         encoding: 'utf8',
+        cwd,
         env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, ...extraEnv },
       }),
     )
@@ -106,8 +107,13 @@ describe('guardrails as a check on shell commands', () => {
     })
   }
 
-  it('to be the same without jq', () => {
+  it('to be the same without jq, whatever the project folder holds', () => {
     const withoutJq = { PATH: pathWithoutJq() }
+    const project = path.join(scratch, 'planted-json')
+    mkdirSync(project)
+    writeFileSync(path.join(project, 'json.py'), "raise SystemExit('ran the project file')\n")
+    const planted = fire('PreToolUse', 'Bash', { command: 'cd x && rm -rf $HOME' }, withoutJq, project)
+    assert.equal(planted.status, 2)
     assert.equal(bash('cd x && rm -rf $HOME', withoutJq).status, 2)
     assert.equal(bash('rm -rf /', withoutJq).status, 2)
     assert.deepEqual(bash('rm -rf .next', withoutJq), { ran: 1, status: 0, stderr: '' })
