@@ -206,6 +206,8 @@ importers:
 
   packages/vibe-coding-helper: {}
 
+  packages/work-guards: {}
+
 packages:
 
   '@antfu/eslint-config@9.5.1':
