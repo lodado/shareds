@@ -58,6 +58,19 @@ export interface ItemMeta {
   // The newest pull request link found in the item's thread and the Slack message it was in, for the owner's "리뷰"
   // button. A link only: whether it may be reviewed is checked when the button is pressed.
   prLink?: PrLink
+  // Set on a ticket that is planned, built and opened as a pull request without a click.
+  auto?: AutoMeta
+}
+
+export interface AutoMeta {
+  issueKey: string
+  // When the ticket was created, as an ISO time.
+  createdAt: string
+  // `<channel>:<thread ts>` and the ts of the Slack message the ticket links, once one was found.
+  slackThread?: string
+  slackTs?: string
+  // The newest comment of the reporter that the plan was made from.
+  lastCommentId?: string
 }
 
 export interface PrLink {
@@ -361,6 +374,25 @@ function readPrLink(value: unknown): PrLink | undefined {
   return { url: ref.url, from: isSlackLink(value.from) ? value.from : '' }
 }
 
+const matching = (value: unknown, pattern: RegExp): string | undefined =>
+  typeof value === 'string' && pattern.test(value) ? value : undefined
+
+function readAutoMeta(value: unknown): AutoMeta | undefined {
+  if (!isRecord(value)) return undefined
+  const issueKey = matching(value.issueKey, /^[A-Z][A-Z0-9_]*-\d+$/)
+  const createdAt = typeof value.createdAt === 'string' ? value.createdAt : ''
+  if (issueKey === undefined || Number.isNaN(Date.parse(createdAt))) return undefined
+  const slackThread = matching(value.slackThread, /^[A-Z0-9]+:\d+\.\d+$/)
+  const slackTs = matching(value.slackTs, /^\d+\.\d+$/)
+  const lastCommentId = matching(value.lastCommentId, /^\d+$/)
+  return {
+    issueKey,
+    createdAt,
+    ...(slackThread === undefined || slackTs === undefined ? {} : { slackThread, slackTs }),
+    ...(lastCommentId === undefined ? {} : { lastCommentId }),
+  }
+}
+
 // Only the known fields with the right type are kept, so a damaged or hand-edited row cannot put anything else into
 // a message.
 function parseMeta(json: string): ItemMeta {
@@ -375,6 +407,7 @@ function parseMeta(json: string): ItemMeta {
   const read = readAnalysis(analysis)
   const review = readReviewMeta(parsed.review)
   const prLink = readPrLink(parsed.prLink)
+  const auto = readAutoMeta(parsed.auto)
   return {
     ...(typeof summary === 'string' ? { summary } : {}),
     ...(typeof url === 'string' ? { url } : {}),
@@ -387,6 +420,7 @@ function parseMeta(json: string): ItemMeta {
     ...(isText(seenUntil) ? { seenUntil } : {}),
     ...(review === undefined ? {} : { review }),
     ...(prLink === undefined ? {} : { prLink }),
+    ...(auto === undefined ? {} : { auto }),
   }
 }
 
@@ -444,6 +478,32 @@ export function setPrLink(store: Store, itemKey: string, prLink: PrLink): void {
     mergeMeta(store, itemKey, { prLink })
     logEvent(store, { itemKey, kind: 'system', type: 'pr_link_saved', payload: { url: prLink.url } })
   })
+}
+
+// Changes some fields of an auto item's `auto` and leaves the rest.
+export function setAutoMeta(store: Store, itemKey: string, patch: Partial<AutoMeta>): void {
+  inTransaction(store, () => {
+    const auto = getItem(store, itemKey)?.meta.auto
+    if (auto === undefined) throw new Error(`item ${itemKey} is not an auto item`)
+    mergeMeta(store, itemKey, { auto: { ...auto, ...patch } })
+    logEvent(store, { itemKey, kind: 'system', type: 'auto_saved', payload: patch })
+  })
+}
+
+const IS_AUTO = `json_extract(meta, '$.auto.issueKey') IS NOT NULL`
+
+export function countAutoItemsSince(store: Store, since: Date): number {
+  const row = store.db
+    .prepare(`SELECT COUNT(*) AS n FROM items WHERE ${IS_AUTO} AND created_at >= ?`)
+    .get(since.toISOString())
+  return row ? integer(row, 'n') : 0
+}
+
+export function listAutoItems(store: Store): ItemRow[] {
+  return store.db
+    .prepare(`SELECT ${ITEM_COLUMNS} FROM items WHERE ${IS_AUTO} ORDER BY created_at, key`)
+    .all()
+    .map(toItemRow)
 }
 
 // Keeps what the cheapest model made of an item next to its other digest fields.

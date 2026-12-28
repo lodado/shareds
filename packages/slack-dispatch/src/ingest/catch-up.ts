@@ -20,6 +20,7 @@ const REASON_TEXT: Record<SkipReason, string> = {
   known: '이전 알림에 이미 있음',
   retold: '진행 중인 항목이 있어 DM으로만 알림',
   review: 'PR 리뷰를 시작함, 끝나면 DM으로 알림',
+  auto: '자동 처리하는 Jira 이슈의 글',
 }
 
 // A link text must not close the link, open another one or make a mention.

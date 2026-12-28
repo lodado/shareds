@@ -1,9 +1,21 @@
 // ItemRepositoryPort on the SQLite store. Items from an outside source are made as mentions: work somebody else asked
 // for, which waits for the owner's approval in a digest, the same as a Slack mention.
 
+import type { Stage } from '../machine/machine.ts'
 import type { ItemRepositoryPort } from '../ports/item-repository.ts'
 import type { Store } from '../store/store.ts'
-import { applyEvent, createItems, itemKeyOf, itemsOfThread, logEvent } from '../store/store.ts'
+import {
+  applyEvent,
+  countAutoItemsSince,
+  createItems,
+  itemKeyOf,
+  itemsOfThread,
+  listAutoItems,
+  logEvent,
+  setAutoMeta,
+} from '../store/store.ts'
+
+const FINISHED: ReadonlySet<Stage> = new Set(['merged', 'skipped', 'declined'])
 
 export function createSqliteItemRepository(store: Store): ItemRepositoryPort {
   return {
@@ -13,9 +25,19 @@ export function createSqliteItemRepository(store: Store): ItemRepositoryPort {
     createTriaged: (item, triage) => {
       createItems(store, item.sourceKey, [item.repo], { source: 'mention', meta: { [item.repo]: item.meta } })
       const key = itemKeyOf(item.sourceKey, item.repo)
-      // Policy: outside work always waits for the owner's approval, however sure the routing is.
-      applyEvent(store, key, { type: 'triage', handled: triage.handled, confident: false })
+      // Policy: outside work waits for the owner's approval unless the owner chose beforehand to skip it (auto items).
+      applyEvent(store, key, { type: 'triage', handled: triage.handled, confident: triage.confident === true })
       return key
+    },
+    autoItemsSince: (since) => countAutoItemsSince(store, since),
+    autoItemsWithoutSlack: () =>
+      listAutoItems(store).flatMap((item) => {
+        const { auto } = item.meta
+        if (auto === undefined || auto.slackTs !== undefined || FINISHED.has(item.stage)) return []
+        return [{ itemKey: item.key, issueKey: auto.issueKey }]
+      }),
+    setSlackAddress: (itemKey, address) => {
+      setAutoMeta(store, itemKey, address)
     },
     log: (entry) => {
       logEvent(store, {

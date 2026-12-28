@@ -4,6 +4,7 @@ import type { MentionMatch, SlackMessage } from '../slack/client'
 import type { Store } from '../store/store'
 import type { IngestDeps, IngestSlack } from './ingest'
 import { afterEach, describe, expect, it } from 'vitest'
+import { createSqliteItemRepository } from '../infra/sqlite-item-repository'
 import { SlackApiError } from '../slack/client'
 import {
   applyEvent,
@@ -1044,5 +1045,50 @@ describe('ingestMentions as a later tag that links a pull request in a thread un
     clock.now = clockAt(600)
     await ingestMentions(deps, real)
     expect(JSON.stringify(fake.posted.at(-1)?.blocks)).not.toContain('item.review')
+  })
+})
+
+describe('ingestMentions as a tag an auto item already stands for', () => {
+  function withAutoItem(deps: IngestDeps, ts: string): void {
+    createSqliteItemRepository(deps.store).createTriaged(
+      {
+        sourceKey: 'jira:PROJ-1',
+        repo: 'web-app',
+        meta: {
+          auto: { issueKey: 'PROJ-1', createdAt: SINCE.toISOString(), slackThread: `C1:${at(5)}`, slackTs: ts },
+        },
+      },
+      { handled: false, confident: true },
+    )
+  }
+
+  it('to close the linked message as handled, with no digest', async () => {
+    const fake = fakeSlack([mention(10, { threadTs: at(5) })], { [`C1:${at(5)}`]: [message(5, 'U_OTHER', 'bug')] })
+    const deps = setup(fake)
+    withAutoItem(deps, at(10))
+    const summary = await ingestMentions(deps, real)
+    expect(summary).toMatchObject({ created: 0, autoHandled: 1, sent: [] })
+    expect(getItem(deps.store, `slack:C1:${at(5)}#unrouted`)?.stage).toBe('skipped')
+    expect(fake.posted).toStrictEqual([])
+    expect(await ingestMentions(deps, real)).toMatchObject({ autoHandled: 0, sent: [] })
+  })
+
+  it('to still tell the next tag in the same thread', async () => {
+    const matches = [mention(10, { threadTs: at(5) })]
+    const fake = fakeSlack(matches, { [`C1:${at(5)}`]: [message(5, 'U_OTHER', 'bug')] })
+    const deps = setup(fake)
+    withAutoItem(deps, at(10))
+    await ingestMentions(deps, real)
+    matches.push(mention(20, { threadTs: at(5) }))
+    const summary = await ingestMentions(deps, real)
+    expect(summary).toMatchObject({ created: 1 })
+    expect(summary.sent).toHaveLength(1)
+  })
+
+  it('to leave a tag in another channel alone', async () => {
+    const fake = fakeSlack([mention(10, { channelId: 'C2' })])
+    const deps = setup(fake)
+    withAutoItem(deps, at(10))
+    expect(await ingestMentions(deps, real)).toMatchObject({ created: 1, autoHandled: 0 })
   })
 })
