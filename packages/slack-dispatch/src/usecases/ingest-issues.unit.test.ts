@@ -729,6 +729,14 @@ describe('a ticket tagged again in Slack', () => {
     },
   )
 
+  it('to close the item of the ticket that still waits for the owner, so it is not built twice', async () => {
+    const { store, items, deps } = rig()
+    items.createTriaged({ sourceKey: 'jira:PROJ-123', repo: 'web-app', meta: {} }, { handled: false })
+    expect((await recheckTag(deps, AT)).kind).toBe('made')
+    expect(getItem(store, 'jira:PROJ-123#web-app')?.stage).toBe('declined')
+    expect(getItem(store, KEY)?.stage).toBe('planning')
+  })
+
   it('to leave the ticket alone at the next poll of the tracker', async () => {
     const { items, deps } = rig()
     await recheckTag(deps, AT)

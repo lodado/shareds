@@ -21,6 +21,8 @@ export interface ItemRepositoryPort {
   isKnown: (sourceKey: string) => boolean
   // The items of this source and of the later ones made from it (`<sourceKey>:<tag ts>`).
   itemsOfSource: (sourceKey: string) => { sourceKey: string; stage: string; createdAt: string }[]
+  // Declines the items of this source itself that still wait for the owner: another item took the same work over.
+  closeWaiting: (sourceKey: string) => void
   // Makes the item and records the triage in one step. Returns the new item's key.
   // `confident` lets the item go on to its plan without waiting for the owner.
   createTriaged: (item: NewIntakeItem, triage: { handled: boolean; confident?: boolean }) => string

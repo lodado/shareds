@@ -287,9 +287,10 @@ export async function newestReporterComment(
   return (await reporterComments(tracker, issue, reporters)).at(-1)?.id
 }
 
-// The text of an auto item, read only while the ticket still passes every check: the issue and what its reporter commented.
-// A `tagged` item was chosen by a configured user's tag, so whose ticket it is does not matter and it may be done. Later comments correct what is expected, so a
-// long description is cut before them; of comments too long by themselves the oldest go first.
+// The text of an auto item, read only while the ticket still passes every check: the issue and what its reporter
+// commented. Later comments correct what is expected, so a long description is cut before them; of comments too long by
+// themselves the oldest go first. A `tagged` item was chosen by a configured user's tag, so whose ticket it is does not
+// matter and it may be done.
 export async function readAutoIssue(
   tracker: IssueTrackerPort,
   issueKey: string,
@@ -463,6 +464,7 @@ function makeRecheck(deps: RecheckDeps, { tag, text }: TagMessage, issue: Issue)
       },
       { handled: false, confident: true },
     )
+    deps.items.closeWaiting(issueSourceKey(issue.key))
     deps.items.log({ itemKey, type: 'issue_recheck', payload: { issue: issue.key, repo: deps.repo, tag: tag.ts } })
     return { kind: 'made', itemKey }
   })
@@ -479,7 +481,7 @@ async function judgeTag(deps: RecheckDeps, message: TagMessage, keys: readonly s
   return typeof issue === 'string' ? refused(issue) : makeRecheck(deps, message, issue)
 }
 
-// A configured user tagged the owner again about a ticket that exists: it is judged like a new auto item.
+// A configured user tagged the owner again about a ticket that exists: whoever wrote the ticket, it is handled like an auto item.
 export async function recheckTag(deps: RecheckDeps, asked: RecheckTag): Promise<Recheck> {
   const off = recheckOff(deps)
   if (off !== undefined) return refused(off)
