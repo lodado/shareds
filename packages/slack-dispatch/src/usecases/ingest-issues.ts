@@ -287,18 +287,21 @@ export async function newestReporterComment(
   return (await reporterComments(tracker, issue, reporters)).at(-1)?.id
 }
 
-// The text of an auto item, read only while the ticket still passes every check: the issue and what its reporter commented. Later comments correct what is expected, so a
-// long description is cut before them; of comments too long by themselves the oldest go first.
+// The text of an auto item, read only while the ticket still passes every check: the issue and what its reporter
+// commented. Later comments correct what is expected, so a long description is cut before them; of comments too long by
+// themselves the oldest go first. A `tagged` item was chosen by a configured user's tag, so whose ticket it is does not
+// matter and it may be done.
 export async function readAutoIssue(
   tracker: IssueTrackerPort,
   issueKey: string,
   reporters: readonly string[],
   maxChars = MAX_ISSUE_CHARS,
-  allowDone = false,
+  tagged = false,
 ): Promise<AutoIssueText> {
   const issue = await tracker.findIssue(issueKey)
   if (issue === null) throw new Error(`the issue ${issueKey} cannot be read`)
-  const problem = (await distrust(tracker, issue, reporters)) ?? (await notOpenWork(tracker, issue, allowDone))
+  const distrusted = tagged ? undefined : await distrust(tracker, issue, reporters)
+  const problem = distrusted ?? (await notOpenWork(tracker, issue, tagged))
   if (problem !== undefined) throw new Error(`${issueKey}: ${problem}`)
   const comments = await reporterComments(tracker, issue, reporters)
   const head = headOf(issue)
@@ -396,10 +399,10 @@ const answered = (deps: RecheckDeps, { tag, replies }: TagMessage): boolean =>
     (reply) => reply.user === deps.ownerId && Number(reply.ts) > Number(tag.ts) && !mentions(reply.text, deps.ownerId),
   )
 
-// The same checks as for a new auto ticket, except that it may be done and need not be new.
+// The tag of a configured user vouches for the ticket, whoever wrote it. It may be done and need not be new.
 async function recheckProblem(deps: RecheckDeps, issue: Issue): Promise<string | undefined> {
   if (BACKEND_TITLE.test(issue.summary)) return '[BE] 티켓이에요'
-  return (await distrust(deps.tracker, issue, deps.reporters)) ?? (await notOpenWork(deps.tracker, issue, true))
+  return notOpenWork(deps.tracker, issue, true)
 }
 
 // The first of the tickets that passes, or why the last one did not.
@@ -461,6 +464,7 @@ function makeRecheck(deps: RecheckDeps, { tag, text }: TagMessage, issue: Issue)
       },
       { handled: false, confident: true },
     )
+    deps.items.closeWaiting(issueSourceKey(issue.key))
     deps.items.log({ itemKey, type: 'issue_recheck', payload: { issue: issue.key, repo: deps.repo, tag: tag.ts } })
     return { kind: 'made', itemKey }
   })
@@ -477,7 +481,7 @@ async function judgeTag(deps: RecheckDeps, message: TagMessage, keys: readonly s
   return typeof issue === 'string' ? refused(issue) : makeRecheck(deps, message, issue)
 }
 
-// A configured user tagged the owner again about a ticket that exists: it is judged like a new auto item.
+// A configured user tagged the owner again about a ticket that exists: whoever wrote the ticket, it is handled like an auto item.
 export async function recheckTag(deps: RecheckDeps, asked: RecheckTag): Promise<Recheck> {
   const off = recheckOff(deps)
   if (off !== undefined) return refused(off)

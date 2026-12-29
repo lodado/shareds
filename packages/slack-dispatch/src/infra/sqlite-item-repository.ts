@@ -30,6 +30,13 @@ export function createSqliteItemRepository(store: Store): ItemRepositoryPort {
         createdAt,
       })),
     atomically: (work) => inTransaction(store, work),
+    closeWaiting: (sourceKey) => {
+      for (const { key, threadKey, stage } of itemsOfSlackThread(store, sourceKey)) {
+        if (threadKey !== sourceKey || stage !== 'notified') continue
+        applyEvent(store, key, { type: 'reject', owner: true })
+        logEvent(store, { itemKey: key, kind: 'system', type: 'auto_duplicate_closed', payload: { sourceKey } })
+      }
+    },
     // On its own each step takes its own transaction, as the Slack intake does; a crash between them leaves an
     // `ingested` item that the next pass sees as known, the same as for a mention. A recheck wraps both in one.
     createTriaged: (item, triage) => {

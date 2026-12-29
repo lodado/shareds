@@ -360,8 +360,8 @@ async function planThread(ctx: Ctx, item: ItemRow, focus: readonly string[]): Pr
   if (auto === undefined) return ctx.deps.loadThread(item, focus)
   const { issues } = ctx.deps
   if (issues === undefined) throw new Error('Jira 설정이 없어서 티켓을 읽을 수 없어요')
-  const allowDone = auto.recheck !== undefined
-  const read = await readAutoIssue(issues.tracker, auto.issueKey, issues.reporters, undefined, allowDone)
+  const tagged = auto.recheck !== undefined
+  const read = await readAutoIssue(issues.tracker, auto.issueKey, issues.reporters, undefined, tagged)
   setAutoMeta(ctx.deps.store, item.key, {
     ...(auto.slackTs === undefined ? read.slack : {}),
     ...(read.lastCommentId === undefined ? {} : { lastCommentId: read.lastCommentId }),

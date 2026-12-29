@@ -336,6 +336,14 @@ describe('ingestIssues as tickets somebody else had a hand in', () => {
     await expect(readAutoIssue(tracker, 'PROJ-1', [REPORTER])).rejects.toThrow('PROJ-1')
   })
 
+  it('to read a ticket of anybody for a plan when a tag chose it, without their comments', async () => {
+    const theirs = reported('PROJ-1', { reporterId: 'acc-other', creatorId: 'acc-other' })
+    const tracker = fakeTracker([theirs], { 'PROJ-1': [comment('1', 'acc-other', 'from a stranger')] })
+    const read = await readAutoIssue(tracker, 'PROJ-1', [REPORTER], undefined, true)
+    expect(read.text).toContain('PROJ-1')
+    expect(read.text).not.toContain('from a stranger')
+  })
+
   it('to report only the tickets a person still has to choose', async () => {
     const { deps } = autoSetup([reported('PROJ-1'), issue('PROJ-2')])
     expect(await ingestIssues(deps, { since: SINCE })).toMatchObject({ created: 1, autoCreated: 1 })
@@ -602,7 +610,7 @@ describe('a ticket tagged again in Slack', () => {
   })
 
   it('to take the key from a link too, and the first ticket that passes', async () => {
-    const { thread, deps } = rig([issue('PROJ-9'), mine()])
+    const { thread, deps } = rig([issue('PROJ-9', { assigneeId: 'acc-2' }), mine()])
     thread[0] = tagged({ text: '<@U_OWNER> UTF-8, PROJ-9 and <https://x.atlassian.net/browse/PROJ-123>' })
     expect(await recheckTag(deps, AT)).toMatchObject({ kind: 'made', itemKey: KEY })
   })
@@ -625,8 +633,6 @@ describe('a ticket tagged again in Slack', () => {
     ['a message that does not tag the owner', { text: 'PROJ-123 is still broken' }, {}],
     ['a message that is gone', { ts: '1700000006.000100' }, {}],
     ['no key', { text: '<@U_OWNER> still broken' }, {}],
-    ['another reporter', {}, { reporterId: 'acc-2' }],
-    ['another creator', {}, { creatorId: 'acc-2' }],
     ['another assignee', {}, { assigneeId: 'acc-2' }],
     ['a backend title', {}, { summary: '[BE] api' }],
   ])('to make nothing for %s', async (_name, message, ticket) => {
@@ -686,9 +692,13 @@ describe('a ticket tagged again in Slack', () => {
     expect(await recheckTag(deps, AT)).toStrictEqual({ kind: 'made', itemKey: KEY })
   })
 
-  it('to make nothing when an outsider edited the ticket', async () => {
-    const { deps } = rig([mine()], { 'PROJ-123': [{ authorId: 'acc-2', fields: ['description'] }] })
-    expect((await recheckTag(deps, AT)).kind).toBe('refused')
+  it.each([
+    ['another reporter', { reporterId: 'acc-2', creatorId: 'acc-2' }, {}],
+    ['another creator', { creatorId: 'acc-2' }, {}],
+    ['an outsider edit', {}, { 'PROJ-123': [{ authorId: 'acc-2', fields: ['description'] }] }],
+  ])('to take the tag of a chosen user for a ticket with %s', async (_name, ticket, edits) => {
+    const { deps } = rig([mine(ticket)], edits)
+    expect((await recheckTag(deps, AT)).kind).toBe('made')
   })
 
   it.each([{ slackUsers: [] }, { reporters: [] }, { repo: '' }, { knownRepos: [] }, { maxPerDay: 0 }])(
@@ -718,6 +728,14 @@ describe('a ticket tagged again in Slack', () => {
       expect((await recheckTag(deps, AT)).kind).toBe('refused')
     },
   )
+
+  it('to close the item of the ticket that still waits for the owner, so it is not built twice', async () => {
+    const { store, items, deps } = rig()
+    items.createTriaged({ sourceKey: 'jira:PROJ-123', repo: 'web-app', meta: {} }, { handled: false })
+    expect((await recheckTag(deps, AT)).kind).toBe('made')
+    expect(getItem(store, 'jira:PROJ-123#web-app')?.stage).toBe('declined')
+    expect(getItem(store, KEY)?.stage).toBe('planning')
+  })
 
   it('to leave the ticket alone at the next poll of the tracker', async () => {
     const { items, deps } = rig()
