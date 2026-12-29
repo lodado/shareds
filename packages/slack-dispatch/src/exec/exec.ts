@@ -29,6 +29,13 @@ function describeExit(exitCode: number | null): string {
   return ` with exit code ${String(exitCode)}`
 }
 
+// The message is cut short, and git prints why it failed after a list of branches as long as the remote has.
+function reasonFirst(stderr: string): string {
+  const lines = stderr.split('\n')
+  const isReason = (line: string): boolean => /^(?:error|fatal):/.test(line)
+  return [...lines.filter(isReason), ...lines.filter((line) => !isReason(line))].join('\n')
+}
+
 export class CommandError extends Error {
   readonly file: string
   readonly exitCode: number | null
@@ -37,7 +44,7 @@ export class CommandError extends Error {
   readonly stdout: string
 
   constructor(file: string, exitCode: number | null, stderr: string, stdout = '') {
-    super(`${file} failed${describeExit(exitCode)}: ${redact(stderr).slice(0, 500)}`)
+    super(`${file} failed${describeExit(exitCode)}: ${reasonFirst(redact(stderr)).slice(0, 500)}`)
     this.name = 'CommandError'
     this.file = file
     this.exitCode = exitCode
