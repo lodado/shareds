@@ -21,8 +21,11 @@ Count how often each fires in a real fight, per second. That number decides how 
 
 - Build a family from layers: a base for how it fires, a layer for rarity, a layer for its effect. Two things a player
   must tell apart get different bases.
+- To find a recording, use [Pixabay Sound Search](../../pixabay-sound-search/SKILL.md).
 - Check the licence on the source's own page and write down the page and the date. CC0 packs are fine in a web game. Do
-  not use a pack that forbids giving out the files: a web game serves them by address.
+  not use a pack that forbids giving out the files: a web game serves them by address. A licence that forbids only
+  giving a sound out on its own, as the Pixabay one does, is a different case: the sound is played as part of the game.
+  Do not offer the files for download, and tell the owner that this is a reading of the licence, not legal advice.
 - Keep a list of files, sources and licences beside the files.
 
 ## Fit it in

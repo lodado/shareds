@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Pixabay Sound Search'
+  short_description: 'Find, fetch, trim and log a sound effect or music from Pixabay in the Aside browser'
+  default_prompt: 'Use $pixabay-sound-search to find a short coin pickup sound for my game and show me up to five to listen to.'

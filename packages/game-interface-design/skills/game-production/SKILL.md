@@ -27,8 +27,8 @@ canvas brought up to date. Host and repository rules win over this file, above a
   [Pixel Sprite Animation](../pixel-sprite-animation/SKILL.md), [Pixel Art Diorama](../pixel-art-diorama/SKILL.md) or
   [Voxel Character](../voxel-character/SKILL.md). For a map, a terrain or an interface none of them fits: use the lane's
   file and the game's own asset scripts. For how a hit, a merge or a jump feels, add an installed game-feel skill.
-- **Something that acts, hits, opens or is won**: [sound effects](references/sound-effects.md), and an installed
-  audio-mixing skill.
+- **Something that acts, hits, opens or is won**: [sound effects](references/sound-effects.md),
+  [Pixabay Sound Search](../pixabay-sound-search/SKILL.md) for a recording, and an installed audio-mixing skill.
 - **Songs**: [music](references/music.md), and an installed music-generation skill.
 - **Every draft, and every merged screen change**: [canvas](references/canvas.md), and the host's guide for its canvas
   tool.

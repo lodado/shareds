@@ -15,7 +15,7 @@ const SKILLS = fileURLToPath(new URL('../skills/', import.meta.url))
 const read = (rel) => readFileSync(path.join(SKILLS, rel), 'utf8')
 const cases = JSON.parse(read('threejs-game-wireframe/evals/boundary-cases.json'))
 
-const MODES = new Set(['PLAN_ONLY', 'FIGMA', 'THREEJS_WIREFRAME', 'PIXEL_SPRITE', 'CAT_MOTION', 'PIXEL_DIORAMA', 'SPRITE_STACK', 'VOXEL_CHARACTER', 'PRODUCTION'])
+const MODES = new Set(['PLAN_ONLY', 'FIGMA', 'THREEJS_WIREFRAME', 'PIXEL_SPRITE', 'CAT_MOTION', 'PIXEL_DIORAMA', 'SPRITE_STACK', 'VOXEL_CHARACTER', 'PRODUCTION', 'SOUND_SEARCH'])
 const LEVELS = new Set([null, 'LAYOUT_ONLY', 'FLOW_PROTOTYPE', 'PLAYABLE_GREYBOX'])
 const ECS = new Set(['n/a', 'optional', 'required'])
 const SKILL_FOR_MODE = {
@@ -28,6 +28,7 @@ const SKILL_FOR_MODE = {
   SPRITE_STACK: 'sprite-stacking',
   VOXEL_CHARACTER: 'voxel-character',
   PRODUCTION: 'game-production',
+  SOUND_SEARCH: 'pixabay-sound-search',
 }
 const ECS_FOR_LEVEL = { LAYOUT_ONLY: 'n/a', FLOW_PROTOTYPE: 'optional', PLAYABLE_GREYBOX: 'required' }
 
@@ -102,6 +103,20 @@ test('work on a running game routes to production, which hands drawing and plann
   assert.match(router, /with no code yet stays `PLAN_ONLY`/)
   for (const skill of ['reference-driven-game-design', 'pixel-sprite-animation', 'pixel-art-diorama', 'sprite-stacking', 'voxel-character']) {
     assert.match(production, new RegExp(`\\(\\.\\./${skill}/SKILL\\.md\\)`), skill)
+  }
+})
+
+// Low risk: static instruction contract; the limits keep the browser work inside the site's terms.
+test('finding a sound routes to the search lane, which keeps its limits and leaves the ear to the user', () => {
+  const router = read('game-interface-design/SKILL.md')
+  const search = read('pixabay-sound-search/SKILL.md')
+  assert.match(router, /`SOUND_SEARCH`[^\n]*\(\.\.\/pixabay-sound-search\/SKILL\.md\)/)
+  assert.match(router, /goes\s+to\s+`SOUND_SEARCH`/)
+  for (const limit of [/at\s+most\s+three\s+searches\s+per\s+sound/, /Download\s+only\s+what\s+the\s+user\s+picked/, /CAPTCHA[^.]*hand\s+the\s+tab\s+to\s+the\s+user/, /You\s+cannot\s+hear/]) {
+    assert.match(search, limit)
+  }
+  for (const file of ['game-production/SKILL.md', 'game-production/references/sound-effects.md', 'game-production/references/music.md']) {
+    assert.match(read(file), /pixabay-sound-search\/SKILL\.md\)/, file)
   }
 })
 
