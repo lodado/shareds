@@ -10,6 +10,8 @@ short sample settles more than a page of description, so make one song first.
 1. Write the piece: tempo, key, sections by bar, which instruments enter where. 90 to 120 seconds, a body that can
    repeat.
 2. Generate or render it with the installed music skill. Run one at a time; these jobs fill the memory of a laptop.
+   To use an existing recording instead, find it with [Pixabay Sound Search](../../pixabay-sound-search/SKILL.md) and
+   go on from step 5.
 3. Take the vocals out when the tool adds them.
 4. **Find the real beat.** Generated audio drifts from the score: bars added at the front, tempo off by up to 1%.
    Measure the kick near the start and near the end. When both sit on the same grid, the tempo is right. Do not cut by

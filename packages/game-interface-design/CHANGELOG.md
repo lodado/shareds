@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0 — 2026-12-29
+
+- New skill `pixabay-sound-search`: finds a sound effect or music on Pixabay in the Aside browser. It turns a moment into English search words, reads the first page of results, proposes up to five links with length, author and the `AI generated` mark, and downloads only what the user picked. Then it trims the silence, sets the peak and logs the source. Limits on searches and downloads keep it inside the terms of the site, which forbid unauthorised automated collection.
+- The router has a new `SOUND_SEARCH` mode. `game-production` calls the skill when it needs a recording, and its sound reference tells a licence that forbids giving files out from one that forbids only giving them out on their own.
+
 ## 0.13.1 — 2026-12-27
 
 - `game-production`: the flow board has a new look, and the skill says how to make one in numbers and not in adjectives. The cells of a row hang on one numbered line, one red ring marks the press that leads on with the same number at its corner, and three steps of text stand under the picture: the name, one line, the press as a chip with an arrow to its result. Other ways out are grey. Today stands close beside the cell it is compared with and no longer counts as a step. A row of ideas has no numbers. Gone are the yellow text, the arrows beside the labels, the press repeated above the next picture and a ring around everything that can be pressed.

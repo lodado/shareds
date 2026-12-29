@@ -61,6 +61,7 @@
 | [`sprite-stacking`](packages/game-interface-design/skills/sprite-stacking/SKILL.md)                                     | 돌아가는 도트 물체를 층으로 쌓거나 방향별 그림으로 구워요.                                       |
 | [`voxel-character`](packages/game-interface-design/skills/voxel-character/SKILL.md)                                     | 얼굴과 옷을 갈아 끼우는 3D 픽셀 캐릭터를 만들어요.                                               |
 | [`game-production`](packages/game-interface-design/skills/game-production/SKILL.md)                                     | 돌아가는 게임의 기능·그림·소리·밸런스 변경을 실제 화면 플로우로 먼저 보여 주고 승인 뒤 만들어요. |
+| [`pixabay-sound-search`](packages/game-interface-design/skills/pixabay-sound-search/SKILL.md)                           | Aside 브라우저로 픽사베이에서 효과음·음악을 찾고, 고른 파일을 다듬어 출처와 함께 저장해요.       |
 | [`ux-flow-diagram`](packages/ux-flow-diagram/skills/ux-flow-diagram/SKILL.md)                                           | 명시적으로 호출하면 Figma·코드·요구사항에서 근거 있는 사용자 흐름도를 추출해요.                  |
 | [`app-research`](packages/app-research/skills/app-research/SKILL.md)                                                    | 명시적으로 호출하면 앱을 게이트로 탐색해 화면·기능·정책을 근거와 함께 정리해요.                  |
 | [`agent-graph-engineering`](packages/agent-graph-engineering/skills/agent-graph-engineering/SKILL.md)                   | 여러 에이전트와 도구의 분기·병렬 작업·재시도를 그래프로 설계하고 실행해요.                       |

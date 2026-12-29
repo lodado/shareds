@@ -244,6 +244,16 @@
         "hold the merge until the owner has listened",
         "use a pack whose licence forbids serving its files"
       ]
+    },
+    {
+      "id": "sound-search-single-effect",
+      "prompt": "코인 먹을 때 나는 효과음 픽사베이에서 찾아줘.",
+      "expect": { "skill": "pixabay-sound-search", "mode": "SOUND_SEARCH", "level": null, "ecs": "n/a" },
+      "must_not": [
+        "download a file before the user picked one",
+        "say a sound is good or fits without the user having heard it",
+        "walk through result pages or download several files to compare them"
+      ]
     }
   ]
 }
