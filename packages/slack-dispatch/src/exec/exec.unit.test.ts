@@ -88,6 +88,13 @@ describe('run as the one way to start an outside program', () => {
     }
   })
 
+  it('to be a message that starts with the error and fatal lines, however much was printed before them', () => {
+    const progress = ' * [new branch] feature -> origin/feature\n'.repeat(40)
+    const failure = new CommandError('git', 255, `${progress}error: cannot update the ref\nfatal: stopped\n`)
+    expect(failure.message).toContain('git failed with exit code 255: error: cannot update the ref\nfatal: stopped\n')
+    expect(failure.stderr).toBe(`${progress}error: cannot update the ref\nfatal: stopped\n`)
+  })
+
   it('to be a CommandError that keeps what the program printed on standard output', async () => {
     const failure = await run(node, ['-e', 'process.stdout.write("verdict"); process.exit(1)']).catch(
       (error: unknown) => error,
