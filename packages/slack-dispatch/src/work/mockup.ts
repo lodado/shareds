@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-export const MOCKUP_FOLDER = '.dispatch-mockup'
+const MOCKUP_FOLDER = '.dispatch-mockup'
 const TIMEOUT_MS = 180_000
 
 export async function prepareMockup(run: Run, mockupRepo: string, worktreePath: string): Promise<void> {
