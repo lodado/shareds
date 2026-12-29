@@ -38,6 +38,7 @@ import {
   shownReport,
 } from '../cards/cards.ts'
 import { NO_HOOKS, openPr, pushBranch, pushCheckedCommit } from '../github/github.ts'
+import { publishShots, shotTable } from '../github/shots.ts'
 import {
   commitProblem,
   committedFiles,
@@ -72,6 +73,7 @@ import {
   STOPPED_DETAIL,
 } from '../store/work.ts'
 import { assertStillAssigned, newestReporterComment, readAutoIssue } from '../usecases/ingest-issues.ts'
+import { prepareMockup } from './mockup.ts'
 import { checkReviewMerge, fixJob, REVIEW_CHECK_MS, reviewJob } from './review-work.ts'
 import { ensureSessionFree } from './session-free.ts'
 
@@ -84,6 +86,8 @@ export interface WorkerConfig {
   buildBudgetUsd: number
   // At most what Visual QA may spend on one item.
   qaBudgetUsd: number
+  // Each repository's design mockup checkout, by repository name.
+  mockupDirs?: Readonly<Record<string, string>>
   planTimeoutMs: number
   buildTimeoutMs: number
   // Failed runs an item may have before the owner can no longer retry it.
@@ -550,6 +554,8 @@ interface QaNote {
   reason: string
   // The reviewer's report, empty when QA was skipped.
   detail: string
+  // The screenshots to show in the pull request.
+  files?: readonly string[]
 }
 
 // A failed review does not stop the pull request: the owner reads the pull request anyway, so the failure goes into it
@@ -565,9 +571,17 @@ function qaNote(qa: QaOutcome, prEnabled: boolean): QaNote {
       line: `Visual QA 실패${prEnabled ? ' (PR은 그대로 올림)' : ''}.`,
       reason: clip(redact(qa.reason), REASON_LENGTH),
       detail: redact(qa.report),
+      ...(qa.files === undefined ? {} : { files: qa.files }),
     }
   }
-  return { status: qa.status, line: `Visual QA 통과 (스크린샷 ${qa.shots}장).`, reason: '', detail: qa.report }
+  const files = qa.files === undefined ? {} : { files: qa.files }
+  return {
+    status: qa.status,
+    line: `Visual QA 통과 (스크린샷 ${qa.shots}장).`,
+    reason: '',
+    detail: qa.report,
+    ...files,
+  }
 }
 
 // The line of the Slack card: the reason is escaped, because test output has `<`, `>` and `&` in it.
@@ -674,6 +688,24 @@ async function pushAutoBranch(ctx: Ctx, info: RunInfo, workspace: WorkspaceRow):
   await pushCheckedCommit(run, workspace.path, commit, workspace.branch, workspace.baseRef)
 }
 
+// The flow table of the pull request, empty when there is nothing to show. A failed upload does not stop the pull
+// request: it says so instead.
+async function flowSection(ctx: Ctx, info: RunInfo, workspace: WorkspaceRow, qa: QaNote): Promise<string> {
+  if (qa.files === undefined || qa.files.length === 0) return ''
+  try {
+    const published = { worktreePath: workspace.path, branch: workspace.branch, files: qa.files }
+    return `\n\n${shotTable(await publishShots(ctx.deps.run, published))}`
+  } catch (error) {
+    logEvent(ctx.deps.store, {
+      itemKey: info.item.key,
+      kind: 'system',
+      type: 'shots_publish_failed',
+      payload: { error: errorText(error) },
+    })
+    return '\n\n## 화면 흐름\n스크린샷을 올리지 못했어요.'
+  }
+}
+
 // Pushes the branch and opens the pull request, when the worker is allowed to. Otherwise the commit stays local.
 async function deliver(
   ctx: Ctx,
@@ -690,13 +722,16 @@ async function deliver(
   assertActive(ctx, info)
   if (auto === undefined) await pushBranch(run, workspace.path, workspace.branch, workspace.baseRef)
   else await pushAutoBranch(ctx, info, workspace)
+  const flow = await flowSection(ctx, info, workspace, qa)
   assertActive(ctx, info)
   const url = await openPr(run, {
     worktreePath: workspace.path,
     base: workspace.baseRef.replace(BRANCH_PREFIX, ''),
     head: workspace.branch,
     title: `[slack] ${clip(info.item.meta.summary ?? info.item.repo, TITLE_LENGTH)}`,
-    body: auto === undefined ? prBody(info.item, workspace, report, qa) : autoPrBody(info.item, auto.issueKey, qa),
+    body: `${
+      auto === undefined ? prBody(info.item, workspace, report, qa) : autoPrBody(info.item, auto.issueKey, qa)
+    }${flow}`,
   })
   setPrUrl(store, info.item.key, url)
   return url
@@ -980,6 +1015,22 @@ async function buildAndDeliver(ctx: Ctx, info: RunInfo, workspace: WorkspaceRow)
   }
 }
 
+// The mockup is extra: a build goes on without it, and the pull request then shows its screens alone.
+async function layMockup(ctx: Ctx, item: ItemRow, worktreePath: string): Promise<void> {
+  const mockup = ctx.deps.config.mockupDirs?.[item.repo]
+  if (mockup === undefined) return
+  try {
+    await prepareMockup(ctx.deps.run, mockup, worktreePath)
+  } catch (error) {
+    logEvent(ctx.deps.store, {
+      itemKey: item.key,
+      kind: 'system',
+      type: 'mockup_failed',
+      payload: { error: errorText(error) },
+    })
+  }
+}
+
 async function buildJob(ctx: Ctx, info: RunInfo): Promise<void> {
   const { store, run } = ctx.deps
   const { item } = info
@@ -994,6 +1045,7 @@ async function buildJob(ctx: Ctx, info: RunInfo): Promise<void> {
   if (item.meta.auto !== undefined) await announceDirectStart(ctx, item, workspace, workspace.plan)
   // The worktree has the repository's files but not its installed packages; the build and the QA both need them.
   await installDependencies(run, workspace.path, info.signal)
+  await layMockup(ctx, item, workspace.path)
   await buildAndDeliver(ctx, info, workspace)
 }
 

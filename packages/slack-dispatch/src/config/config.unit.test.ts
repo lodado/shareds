@@ -53,6 +53,7 @@ describe('loadConfig as the places the bot keeps its state', () => {
       jiraAutoRepo: '',
       jiraAutoMaxPerDay: 10,
       jiraAutoSlackUsers: [],
+      mockupDirs: {},
     })
   })
 
@@ -77,6 +78,7 @@ describe('loadConfig as the places the bot keeps its state', () => {
       jiraAutoRepo: '',
       jiraAutoMaxPerDay: 10,
       jiraAutoSlackUsers: [],
+      mockupDirs: {},
     })
   })
 

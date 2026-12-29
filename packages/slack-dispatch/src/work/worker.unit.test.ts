@@ -1236,6 +1236,17 @@ describe('worker as the Visual QA between the build and the pull request', () =>
     expect(listRuns(r.store, key).at(-1)?.costUsd).toBeCloseTo(0.7, 5)
   })
 
+  it('to show the screenshots of the spec in the pull request as a numbered flow', async () => {
+    const qa = { ...QA_PASSED, files: ['/qa/01-목록.png'] }
+    const r = rig({ config: { prEnabled: true }, agent: withRoutes, qa: () => Promise.resolve(qa) })
+    approved(r)
+    await settle(r)
+    const create = r.commands.find((command) => command.startsWith('gh pr create')) ?? ''
+    expect(create).toContain('## 화면 흐름')
+    expect(create).toContain('| 1 목록 |')
+    expect(r.commands.some((command) => command.includes('refs/heads/qa-shots/'))).toBe(true)
+  })
+
   it('to be said as skipped, with the reason, when no screen changed', async () => {
     const r = rig({ agent: pass })
     approved(r)
