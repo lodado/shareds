@@ -274,3 +274,10 @@ describe('loadConfig as the Slack users whose new tags recheck a ticket', () => 
     ])
   })
 })
+
+describe('loadConfig as the mockup of each repository', () => {
+  it('to be read from repo=path pairs, and nothing for a pair without a repository', () => {
+    const config = loadConfig({ MOCKUP_DIRS: 'web-app=/m/web, =/m/none, odd' }, '/h')
+    expect(config.mockupDirs).toStrictEqual({ 'web-app': '/m/web' })
+  })
+})

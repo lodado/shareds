@@ -1,4 +1,8 @@
 import type { Run } from '../exec/exec'
+import { Buffer } from 'node:buffer'
+import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { publishShots, shotTable } from './shots'
 
@@ -16,12 +20,18 @@ function fakeGit(remote = 'https://github.com/acme/web-app.git') {
   return { run, calls }
 }
 
-const FILES = ['/qa/02-저장 실패.png', '/qa/01-목록|<열기>.png', '/qa/01-목록|<열기>.mockup.png']
+const dir = mkdtempSync(join(tmpdir(), 'shots-'))
+const png = (name: string, body = 'x'): string => {
+  const file = join(dir, name)
+  writeFileSync(file, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(body)]))
+  return file
+}
+const FILES = [png('02-저장 실패.png'), png('01-목록|<열기>.png'), png('01-목록|<열기>.mockup.png')]
 
 describe('publishShots as the screenshots of a pull request', () => {
   it('to push them in step order to a branch of their own, under names that are only numbers', async () => {
     const { run, calls } = fakeGit()
-    const steps = await publishShots(run, { worktreePath: '/wt', branch: 'lodado/fix', files: FILES })
+    const { steps } = await publishShots(run, { worktreePath: '/wt', branch: 'lodado/fix', files: FILES })
     expect(calls.find((call) => call.args.includes('mktree'))?.input).toBe(
       '100644 blob blob1\t01.png\n100644 blob blob2\t01.mockup.png\n100644 blob blob3\t02.png\n',
     )
@@ -38,8 +48,28 @@ describe('publishShots as the screenshots of a pull request', () => {
 
   it('to read a repository address written for SSH', async () => {
     const { run } = fakeGit('git@github.com:acme/web-app.git')
-    const [step] = await publishShots(run, { worktreePath: '/wt', branch: 'b', files: ['/qa/a.png'] })
-    expect(step?.image).toBe('https://github.com/acme/web-app/blob/commit1/01.png?raw=true')
+    const { steps } = await publishShots(run, { worktreePath: '/wt', branch: 'b', files: [png('a.png')] })
+    expect(steps[0]?.image).toBe('https://github.com/acme/web-app/blob/commit1/01.png?raw=true')
+  })
+})
+
+describe('publishShots as the guard of what leaves the machine', () => {
+  it('to publish only real PNG files, never a link or another file named like one', async () => {
+    const secret = join(dir, 'secret.txt')
+    writeFileSync(secret, 'key')
+    const link = join(dir, '01-link.png')
+    symlinkSync(png('real.png'), link)
+    const text = join(dir, '02-text.png')
+    writeFileSync(text, 'not a picture')
+    const { run, calls } = fakeGit()
+    await expect(publishShots(run, { worktreePath: '/wt', branch: 'b', files: [link, text] })).rejects.toThrow('PNG')
+    expect(calls.some((call) => call.args.includes('push'))).toBe(false)
+  })
+
+  it('to leave out the steps after the twelfth and say how many', async () => {
+    const files = Array.from({ length: 14 }, (_unused, n) => png(`${String(n + 10)}-step.png`))
+    const { steps, omitted } = await publishShots(fakeGit().run, { worktreePath: '/wt', branch: 'b', files })
+    expect([steps.length, omitted]).toStrictEqual([12, 2])
   })
 })
 

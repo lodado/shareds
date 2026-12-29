@@ -437,10 +437,13 @@ describe('createQaRunner as a repository with Playwright end-to-end tests', () =
     await expect(r.qa(input({ spec: SPEC }))).rejects.toThrow('bad options')
   })
 
-  it('to be at most twenty-four screenshots to the reviewer: twelve steps and their mockups', async () => {
-    const shots = Array.from({ length: 20 }, (_unused, n) => `${String(n).padStart(2, '0')}.png`)
+  it('to be at most twelve steps to the reviewer, each with its mockup', async () => {
+    const shots = Array.from({ length: 13 }, (_unused, n) => String(n).padStart(2, '0')).flatMap((n) => [
+      `${n}.mockup.png`,
+      `${n}.png`,
+    ])
     const r = rig(e2e({ shots }))
-    expect(await r.qa(input({ spec: SPEC }))).toMatchObject({ status: 'passed', shots: 20 })
+    expect(await r.qa(input({ spec: SPEC }))).toMatchObject({ status: 'passed', shots: 24 })
   })
 
   it.each([

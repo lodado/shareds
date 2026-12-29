@@ -596,8 +596,8 @@ function prBody(item: ItemRow, workspace: WorkspaceRow, report: string, qa: QaNo
   )}\n\n## Visual QA\n${qa.line}${reason}${review}`
 }
 
-// Nobody read what an auto item's agents wrote, so its pull request holds fixed words only; the owner reads the plan,
-// the report and Visual QA on the card in the DM.
+// Nobody read what an auto item's agents wrote, so the words of its pull request are fixed; the one exception, at the
+// owner's request, is the screen flow added below them. The plan, the report and Visual QA are on the card in the DM.
 const autoPrBody = (item: ItemRow, issueKey: string, qa: QaNote): string =>
   `${issueKey}: ${
     item.meta.url ?? ''
@@ -615,7 +615,14 @@ function assertActive(ctx: Ctx, info: RunInfo): void {
 // What runs by itself, on the server or on the next machine that installs, with secrets at hand: CI and deploy
 // settings, git hooks, and what decides what a package manager fetches and runs. Nobody read an auto item's change.
 // Names are compared in lower case, as the file system of the owner's machine does.
-const GUARDED_FOLDERS: ReadonlySet<string> = new Set(['.github', '.husky', '.circleci', '.gitlab', '.buildkite'])
+const GUARDED_FOLDERS: ReadonlySet<string> = new Set([
+  '.github',
+  '.husky',
+  '.circleci',
+  '.gitlab',
+  '.buildkite',
+  '.dispatch-mockup',
+])
 const GUARDED_NAMES: ReadonlySet<string> = new Set([
   'package.json',
   'package-lock.json',
@@ -693,9 +700,17 @@ async function pushAutoBranch(ctx: Ctx, info: RunInfo, workspace: WorkspaceRow):
 async function flowSection(ctx: Ctx, info: RunInfo, workspace: WorkspaceRow, qa: QaNote): Promise<string> {
   if (qa.files === undefined || qa.files.length === 0) return ''
   try {
-    const published = { worktreePath: workspace.path, branch: workspace.branch, files: qa.files }
-    return `\n\n${shotTable(await publishShots(ctx.deps.run, published))}`
+    const { steps, omitted } = await publishShots(ctx.deps.run, {
+      worktreePath: workspace.path,
+      branch: workspace.branch,
+      files: qa.files,
+      signal: info.signal,
+      beforePush: () => assertActive(ctx, info),
+    })
+    const mockupExpected = ctx.deps.config.mockupDirs?.[info.item.repo] !== undefined
+    return `\n\n${shotTable(steps, { omitted, mockupExpected })}`
   } catch (error) {
+    if (info.signal.aborted || error instanceof AgentAborted) throw new AgentAborted()
     logEvent(ctx.deps.store, {
       itemKey: info.item.key,
       kind: 'system',

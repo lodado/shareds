@@ -8,6 +8,7 @@ import type { PrInfo, ReviewGate, ReviewMeta } from '../review/review'
 import type { ItemMeta, Store } from '../store/store'
 import type { ReviewGithub } from './review-work'
 import type { WorkerConfig } from './worker'
+import { Buffer } from 'node:buffer'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1237,7 +1238,9 @@ describe('worker as the Visual QA between the build and the pull request', () =>
   })
 
   it('to show the screenshots of the spec in the pull request as a numbered flow', async () => {
-    const qa = { ...QA_PASSED, files: ['/qa/01-목록.png'] }
+    const picture = join(mkdtempSync(join(tmpdir(), 'qa-')), '01-목록.png')
+    writeFileSync(picture, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    const qa = { ...QA_PASSED, files: [picture] }
     const r = rig({ config: { prEnabled: true }, agent: withRoutes, qa: () => Promise.resolve(qa) })
     approved(r)
     await settle(r)
@@ -1245,6 +1248,15 @@ describe('worker as the Visual QA between the build and the pull request', () =>
     expect(create).toContain('## 화면 흐름')
     expect(create).toContain('| 1 목록 |')
     expect(r.commands.some((command) => command.includes('refs/heads/qa-shots/'))).toBe(true)
+  })
+
+  it('to open the pull request all the same when the screenshots cannot be uploaded', async () => {
+    const qa = { ...QA_PASSED, files: ['/nowhere/01.png'] }
+    const r = rig({ config: { prEnabled: true }, agent: withRoutes, qa: () => Promise.resolve(qa) })
+    approved(r)
+    await settle(r)
+    const create = r.commands.find((command) => command.startsWith('gh pr create')) ?? ''
+    expect(create).toContain('스크린샷을 올리지 못했어요.')
   })
 
   it('to be said as skipped, with the reason, when no screen changed', async () => {
