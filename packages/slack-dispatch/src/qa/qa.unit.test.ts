@@ -366,7 +366,14 @@ describe('createQaRunner as a repository with Playwright end-to-end tests', () =
   it('to be checked by its own e2e script on the spec of the build, with no dev server of ours', async () => {
     const r = rig(e2e())
     const outcome = await r.qa(input({ spec: SPEC }))
-    expect(outcome).toStrictEqual({ status: 'passed', reason: '', report: 'Looks right.', shots: 1, costUsd: 0.3 })
+    expect(outcome).toStrictEqual({
+      status: 'passed',
+      reason: '',
+      report: 'Looks right.',
+      shots: 1,
+      costUsd: 0.3,
+      files: [`${shotsDir}/1-desktop.png`],
+    })
     expect(r.e2eRuns).toStrictEqual([
       { line: `pnpm run test:e2e ${SPEC}`, cwd: WT, env: { QA_SHOTS_DIR: shotsDir }, timeoutMs: 20 * 60_000 },
     ])
@@ -430,10 +437,13 @@ describe('createQaRunner as a repository with Playwright end-to-end tests', () =
     await expect(r.qa(input({ spec: SPEC }))).rejects.toThrow('bad options')
   })
 
-  it('to be at most twelve screenshots to the reviewer', async () => {
-    const shots = Array.from({ length: 20 }, (_unused, n) => `${String(n).padStart(2, '0')}.png`)
+  it('to be at most twelve steps to the reviewer, each with its mockup', async () => {
+    const shots = Array.from({ length: 13 }, (_unused, n) => String(n).padStart(2, '0')).flatMap((n) => [
+      `${n}.mockup.png`,
+      `${n}.png`,
+    ])
     const r = rig(e2e({ shots }))
-    expect(await r.qa(input({ spec: SPEC }))).toMatchObject({ status: 'passed', shots: 12 })
+    expect(await r.qa(input({ spec: SPEC }))).toMatchObject({ status: 'passed', shots: 24 })
   })
 
   it.each([

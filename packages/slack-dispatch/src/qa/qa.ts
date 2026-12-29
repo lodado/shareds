@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { judgePrompt, parseBuildResult } from '../agent/prompts.ts'
 import { programEnv } from '../exec/env.ts'
 import { CommandError } from '../exec/exec.ts'
+import { MAX_STEPS, stepsOf } from '../github/shots.ts'
 import { worktreeNameFor } from '../orca/worktree.ts'
 import { DevServerError } from './devserver.ts'
 
@@ -33,7 +34,8 @@ export interface QaInput {
 
 export type QaOutcome =
   | { status: 'skipped'; reason: string; costUsd: number }
-  | { status: 'passed' | 'failed'; reason: string; report: string; shots: number; costUsd: number }
+  // `files` are the screenshots a spec saved, in flow order, for the pull request.
+  | { status: 'passed' | 'failed'; reason: string; report: string; shots: number; costUsd: number; files?: string[] }
 
 export type RunQa = (input: QaInput) => Promise<QaOutcome>
 
@@ -80,7 +82,6 @@ const START_SCRIPTS = ['dev:msw', 'dev:mock', 'dev'] as const
 const E2E_TIMEOUT_MS = 20 * 60_000
 // What is kept of a failed e2e run's output for the report.
 const E2E_OUTPUT_SHOWN = 800
-const MAX_E2E_SHOTS = 12
 const E2E_SCRIPT = 'test:e2e'
 const PLAYWRIGHT_CONFIGS = [
   'playwright.config.ts',
@@ -260,12 +261,16 @@ async function runE2e(deps: QaDeps, input: QaInput): Promise<QaOutcome> {
     const output = tail(`${error.stdout}\n${error.stderr}`)
     return failed(`e2e 스펙이 실패했어요 (${spec}): ${output}`)
   }
-  const files = deps.listShots(shotsDir).slice(0, MAX_E2E_SHOTS)
+  const files = deps.listShots(shotsDir)
   if (files.length === 0) {
     return failed(`스펙은 통과했지만 스크린샷이 없어요. page.screenshot으로 QA_SHOTS_DIR에 저장해야 해요 (${spec})`)
   }
-  const shots = files.map((name) => ({ route: spec, viewport: name, file: join(shotsDir, name) }))
-  return judge(deps, input, shots, shotsDir)
+  const judged = stepsOf(files)
+    .slice(0, MAX_STEPS)
+    .flatMap(({ screen, mockup }) => (mockup === undefined ? [screen] : [screen, mockup]))
+  const shots = judged.map((name) => ({ route: spec, viewport: name, file: join(shotsDir, name) }))
+  const outcome = await judge(deps, input, shots, shotsDir)
+  return outcome.status === 'skipped' ? outcome : { ...outcome, files: files.map((name) => join(shotsDir, name)) }
 }
 
 export function createQaRunner(deps: QaDeps): RunQa {

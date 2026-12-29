@@ -33,6 +33,7 @@ export interface Config {
   jiraAutoMaxPerDay: number
   // The Slack user ids whose new tag makes a ticket that exists already be looked at again; empty is off.
   jiraAutoSlackUsers: string[]
+  mockupDirs: Record<string, string>
 }
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -83,6 +84,12 @@ export function loadConfig(env: Env, home = homedir()): Config {
     jiraAutoRepo: (env.JIRA_AUTO_REPO ?? '').trim(),
     jiraAutoMaxPerDay: wholeNumber(env.JIRA_AUTO_MAX_PER_DAY, 0, DEFAULT_AUTO_PER_DAY),
     jiraAutoSlackUsers: listOf(env.JIRA_AUTO_SLACK_USERS),
+    mockupDirs: Object.fromEntries(
+      listOf(env.MOCKUP_DIRS).flatMap((pair) => {
+        const at = pair.indexOf('=')
+        return at > 0 ? [[pair.slice(0, at).trim(), pair.slice(at + 1).trim()]] : []
+      }),
+    ),
   }
 }
 

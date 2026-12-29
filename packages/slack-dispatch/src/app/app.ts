@@ -84,7 +84,7 @@ const DEFAULT_TICK_MS = 3000
 const DAY_MS = 86_400_000
 
 function workerConfig(
-  config: Pick<Config, 'prEnabled' | 'ownSetup'>,
+  config: Pick<Config, 'prEnabled' | 'ownSetup' | 'mockupDirs'>,
   baseOverrides: Readonly<Record<string, string>>,
 ): WorkerConfig {
   return {
@@ -102,6 +102,7 @@ function workerConfig(
     maxAttempts: 3,
     prEnabled: config.prEnabled,
     ownSetup: config.ownSetup,
+    mockupDirs: config.mockupDirs,
     baseOverrides,
   }
 }
