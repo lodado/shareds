@@ -9,6 +9,7 @@ import {
   closeStore,
   createItems,
   getItem,
+  hasSystemEvent,
   isLatestCard,
   issueCard,
   itemKeyOf,
@@ -283,6 +284,19 @@ describe('lastSystemEventAt as the moment of the newest system event of a type',
     logEvent(store, { kind: 'inbound', type: 'poll_ok' })
     logEvent(store, { kind: 'system', type: 'poll_ok' })
     expect(lastSystemEventAt(store, 'poll_ok')).toStrictEqual(new Date(Date.UTC(2026, 9, 23, 0, 0, 3)))
+  })
+})
+
+describe('hasSystemEvent as whether something was already done for one thing', () => {
+  it('to be true only for the same type with the same payload, whatever was logged after it', () => {
+    const store = memoryStore()
+    expect(hasSystemEvent(store, 'report_sent', { file: 'a.json' })).toBe(false)
+    logEvent(store, { kind: 'system', type: 'report_sent', payload: { file: 'a.json' } })
+    logEvent(store, { kind: 'system', type: 'report_sent', payload: { file: 'b.json' } })
+    logEvent(store, { kind: 'inbound', type: 'report_sent', payload: { file: 'c.json' } })
+    expect(hasSystemEvent(store, 'report_sent', { file: 'a.json' })).toBe(true)
+    expect(hasSystemEvent(store, 'report_sent', { file: 'c.json' })).toBe(false)
+    expect(hasSystemEvent(store, 'report_missing', { file: 'a.json' })).toBe(false)
   })
 })
 
