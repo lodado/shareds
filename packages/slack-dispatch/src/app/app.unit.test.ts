@@ -63,6 +63,8 @@ interface RigOptions {
   replies?: SlackMessage[]
   // Makes reading a thread fail with this error.
   replyError?: Error
+  // Makes every message to Slack fail with this error.
+  postError?: Error
   // Runs on the store before the app starts, with the clock at NOW.
   seed?: (store: Store) => void
   // `orca repo list` answers this many times and then fails, as when Orca is closed after the service started.
@@ -115,6 +117,7 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
       options.replyError === undefined ? Promise.resolve(options.replies ?? []) : Promise.reject(options.replyError),
     openDm: () => Promise.resolve('D1'),
     postMessage: (args) => {
+      if (options.postError !== undefined) return Promise.reject(options.postError)
       posted.push({ channel: args.channel, text: args.text, threadTs: args.threadTs, blocks: args.blocks })
       return Promise.resolve({ channel: args.channel, ts: `${posted.length}.5` })
     },
@@ -480,6 +483,20 @@ describe('createApp as the one who passes on the weekly report of another progra
     expect(r.posted).toStrictEqual([])
     await vi.advanceTimersByTimeAsync(600_000)
     expect(r.posted.map(({ channel, text }) => [channel, text])).toStrictEqual([['D1', 'the numbers of last week']])
+  })
+
+  it('to be an entry in the log for every look that failed, while the other jobs go on', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'app-weekly-report-'))
+    folders.push(dir)
+    writeFileSync(join(dir, '2026-10-19.json'), JSON.stringify({ text: 'the numbers of last week' }))
+    const r = await rig({ env: { WEEKLY_REPORT_DIR: dir }, postError: new Error('slack is down') })
+    const polls = r.searches.length
+    await vi.advanceTimersByTimeAsync(600_000)
+    const failed = listEvents(r.store).filter((event) => event.type === 'weekly_report_failed')
+    expect(failed.map((event) => event.payload)).toStrictEqual(
+      Array.from({ length: 2 }).fill('{"error":"slack is down"}'),
+    )
+    expect(r.searches.length).toBeGreaterThan(polls)
   })
 
   it('to be nothing, not even word of a missing report, while no folder is set', async () => {
