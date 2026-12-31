@@ -575,15 +575,6 @@ export function lastSystemEventAt(store: Store, type: string): Date | null {
   return Number.isNaN(at) ? null : new Date(at)
 }
 
-// Whether a system event of this type with this payload was logged, however long ago. For something that is done once
-// for each thing the payload names.
-export function hasSystemEvent(store: Store, type: string, payload: unknown): boolean {
-  const row = store.db
-    .prepare("SELECT 1 FROM events WHERE kind = 'system' AND type = ? AND payload = ? LIMIT 1")
-    .get(type, serialize(payload))
-  return row !== undefined
-}
-
 // Remembers that the owner was told about the tags in this item's thread up to this Slack ts.
 export function markMentionSeen(store: Store, itemKey: string, ts: string): void {
   inTransaction(store, () => {

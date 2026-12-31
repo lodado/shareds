@@ -54,7 +54,6 @@ describe('loadConfig as the places the bot keeps its state', () => {
       jiraAutoMaxPerDay: 10,
       jiraAutoSlackUsers: [],
       mockupDirs: {},
-      weeklyReportDir: '',
     })
   })
 
@@ -80,7 +79,6 @@ describe('loadConfig as the places the bot keeps its state', () => {
       jiraAutoMaxPerDay: 10,
       jiraAutoSlackUsers: [],
       mockupDirs: {},
-      weeklyReportDir: '',
     })
   })
 
@@ -274,12 +272,6 @@ describe('loadConfig as the Slack users whose new tags recheck a ticket', () => 
       'U_REPORTER',
       'U_TWO',
     ])
-  })
-})
-
-describe('loadConfig as the folder the weekly report is read from', () => {
-  it('to be the path in WEEKLY_REPORT_DIR', () => {
-    expect(loadConfig({ WEEKLY_REPORT_DIR: ' /reports ' }, '/h').weeklyReportDir).toBe('/reports')
   })
 })
 

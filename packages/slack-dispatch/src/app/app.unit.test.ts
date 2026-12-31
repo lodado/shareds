@@ -4,9 +4,6 @@ import type { IssueTrackerPort } from '../ports/issue-tracker'
 import type { MentionMatch, SlackClient, SlackMessage } from '../slack/client'
 import type { Store } from '../store/store'
 import type { App } from './app'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadConfig } from '../config/config'
 import { FakeConnection } from '../socket/testing'
@@ -63,8 +60,6 @@ interface RigOptions {
   replies?: SlackMessage[]
   // Makes reading a thread fail with this error.
   replyError?: Error
-  // Makes every message to Slack fail with this error.
-  postError?: Error
   // Runs on the store before the app starts, with the clock at NOW.
   seed?: (store: Store) => void
   // `orca repo list` answers this many times and then fails, as when Orca is closed after the service started.
@@ -117,7 +112,6 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
       options.replyError === undefined ? Promise.resolve(options.replies ?? []) : Promise.reject(options.replyError),
     openDm: () => Promise.resolve('D1'),
     postMessage: (args) => {
-      if (options.postError !== undefined) return Promise.reject(options.postError)
       posted.push({ channel: args.channel, text: args.text, threadTs: args.threadTs, blocks: args.blocks })
       return Promise.resolve({ channel: args.channel, ts: `${posted.length}.5` })
     },
@@ -465,44 +459,6 @@ describe('pollSince as the moment a polling pass looks back to', () => {
 
   it('to be no earlier than seven days back', () => {
     expect(pollSince(now, 0, new Date(2026, 8, 1, 9, 0, 0))).toStrictEqual(new Date(2026, 9, 16, 0, 0, 0))
-  })
-})
-
-describe('createApp as the one who passes on the weekly report of another program', () => {
-  const folders: string[] = []
-  afterEach(() => {
-    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true })
-  })
-
-  it('to be a DM within ten minutes after the file is there', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'app-weekly-report-'))
-    folders.push(dir)
-    const r = await rig({ env: { WEEKLY_REPORT_DIR: dir } })
-    // The Monday of the week NOW is in.
-    writeFileSync(join(dir, '2026-10-19.json'), JSON.stringify({ text: 'the numbers of last week' }))
-    expect(r.posted).toStrictEqual([])
-    await vi.advanceTimersByTimeAsync(600_000)
-    expect(r.posted.map(({ channel, text }) => [channel, text])).toStrictEqual([['D1', 'the numbers of last week']])
-  })
-
-  it('to be an entry in the log for every look that failed, while the other jobs go on', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'app-weekly-report-'))
-    folders.push(dir)
-    writeFileSync(join(dir, '2026-10-19.json'), JSON.stringify({ text: 'the numbers of last week' }))
-    const r = await rig({ env: { WEEKLY_REPORT_DIR: dir }, postError: new Error('slack is down') })
-    const polls = r.searches.length
-    await vi.advanceTimersByTimeAsync(600_000)
-    const failed = listEvents(r.store).filter((event) => event.type === 'weekly_report_failed')
-    expect(failed.map((event) => event.payload)).toStrictEqual(
-      Array.from({ length: 2 }).fill('{"error":"slack is down"}'),
-    )
-    expect(r.searches.length).toBeGreaterThan(polls)
-  })
-
-  it('to be nothing, not even word of a missing report, while no folder is set', async () => {
-    const r = await rig()
-    await vi.advanceTimersByTimeAsync(3_600_000)
-    expect(r.posted).toStrictEqual([])
   })
 })
 
