@@ -28,6 +28,7 @@ import { createSqliteItemRepository } from '../infra/sqlite-item-repository.ts'
 import { catchUp } from '../ingest/catch-up.ts'
 import { ingestMentions } from '../ingest/ingest.ts'
 import { listRepos } from '../orca/repos.ts'
+import { createWeeklyReport, WEEKLY_REPORT_LOOK_MS } from '../report/weekly-report.ts'
 import { createReviewDetector } from '../review/detect.ts'
 import { startSocket } from '../socket/socket.ts'
 import { lastSystemEventAt, logEvent, stageCounts } from '../store/store.ts'
@@ -396,10 +397,15 @@ export async function createApp(deps: AppDeps): Promise<App> {
     }
   }
 
+  const weeklyReport = createWeeklyReport({ dir: config.weeklyReportDir, store, slack, ownerId, now: deps.now })
+
   const stops = [
     every(deps.tickMs ?? DEFAULT_TICK_MS, () => worker.tick(), reportError('worker_tick')),
     every(config.pollIntervalMs, pollMentions, reportError('poll'), { retryFromMs: POLL_RETRY_FROM_MS }),
     ...(tracker === undefined ? [] : [every(config.issuePollIntervalMs, pollIssues, reportError('issue_poll'))]),
+    ...(config.weeklyReportDir === ''
+      ? []
+      : [every(WEEKLY_REPORT_LOOK_MS, weeklyReport, reportError('weekly_report'))]),
   ]
 
   const startedAt = deps.now().toISOString()

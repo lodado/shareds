@@ -34,6 +34,8 @@ export interface Config {
   // The Slack user ids whose new tag makes a ticket that exists already be looked at again; empty is off.
   jiraAutoSlackUsers: string[]
   mockupDirs: Record<string, string>
+  // The folder another program writes the weekly report into; empty is off.
+  weeklyReportDir: string
 }
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -90,6 +92,7 @@ export function loadConfig(env: Env, home = homedir()): Config {
         return at > 0 ? [[pair.slice(0, at).trim(), pair.slice(at + 1).trim()]] : []
       }),
     ),
+    weeklyReportDir: (env.WEEKLY_REPORT_DIR ?? '').trim(),
   }
 }
 

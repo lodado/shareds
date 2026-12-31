@@ -4,6 +4,9 @@ import type { IssueTrackerPort } from '../ports/issue-tracker'
 import type { MentionMatch, SlackClient, SlackMessage } from '../slack/client'
 import type { Store } from '../store/store'
 import type { App } from './app'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadConfig } from '../config/config'
 import { FakeConnection } from '../socket/testing'
@@ -459,6 +462,30 @@ describe('pollSince as the moment a polling pass looks back to', () => {
 
   it('to be no earlier than seven days back', () => {
     expect(pollSince(now, 0, new Date(2026, 8, 1, 9, 0, 0))).toStrictEqual(new Date(2026, 9, 16, 0, 0, 0))
+  })
+})
+
+describe('createApp as the one who passes on the weekly report of another program', () => {
+  const folders: string[] = []
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true })
+  })
+
+  it('to be a DM within ten minutes after the file is there', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'app-weekly-report-'))
+    folders.push(dir)
+    const r = await rig({ env: { WEEKLY_REPORT_DIR: dir } })
+    // The Monday of the week NOW is in.
+    writeFileSync(join(dir, '2026-10-19.json'), JSON.stringify({ text: 'the numbers of last week' }))
+    expect(r.posted).toStrictEqual([])
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(r.posted.map(({ channel, text }) => [channel, text])).toStrictEqual([['D1', 'the numbers of last week']])
+  })
+
+  it('to be nothing, not even word of a missing report, while no folder is set', async () => {
+    const r = await rig()
+    await vi.advanceTimersByTimeAsync(3_600_000)
+    expect(r.posted).toStrictEqual([])
   })
 })
 
