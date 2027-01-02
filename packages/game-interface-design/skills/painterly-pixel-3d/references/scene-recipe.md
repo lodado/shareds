@@ -2,7 +2,7 @@
 
 The starter in `starter/` is the whole renderer of this skill plus one finished scene. A scene is one file,
 `scenes/<name>.js`, that exports a recipe: settings, a painted ground and a `build` function. The engine needs
-no change for a new scene. Copy the starter out of the skill and work in the copy.
+no change for a new scene, except new letters in `engine/glyphs.js`. Copy the starter out of the skill and work in the copy.
 
 ```sh
 cp -R <skill>/starter my-scene && cd my-scene && npm ci
@@ -271,27 +271,33 @@ pushes a side view across its width and is how a boat, bus or machine starts.
 the animation: a path and a speed make a walk with planted feet, a pose name makes somebody who shifts weight, breathes,
 looks round and changes the posture of the arms. Never write joint angles. Pictures change twelve times a second.
 
-- **Walking:** `speed` in m/s: 0.5 strolls, 0.8 (default) walks, 1.4 hurries; above 2 people run, which is refused. The
-  figure rounds off a corner from 0.8 m before the point: leave 0.3 m free on its inner side. No corner may turn by more
-  than 120°. `start` is metres already walked.
-- **Ends of a path:** without `loop` the figure starts over at the first point, so both ends must lie out of the frame, or
-  the last point must equal the first. With `loop: 'bounce'` it stops at each end, looks round, turns on the spot and
-  walks back; `wait` is the seconds it stands there (2.4–5.6 by chance). Two whose paths cross meet sooner or later unless
-  one round takes both the same time.
-- **Chance:** `phase` seeds the gait, the posture and the moment of every move. Each figure has its own; give the same number
-  to two who act in unison. `rate` is the tempo of `work eat crouch hoeing sweep` (1).
+- **Walking:** `speed` in m/s: 0.5 strolls, 0.8 (default) walks, 1.4 hurries; above 2, at another size 2 · √`scale`, people
+  run, which is refused. The figure rounds off a corner from 0.8 m before the point: leave 0.3 m free on its inner side and
+  1.6 m to the next corner, otherwise it spins round and the check says so. No corner may turn by more than 120°: cut it
+  with a second point. `start` is metres already walked.
+- **Ends of a path:** without `loop` the figure starts over at the first point, so both ends must lie out of the frame (18 m
+  from `cam.target` is out of it at every angle of the viewer), or the last point must equal the first. With
+  `loop: 'bounce'` it stops at each end, looks round, turns on the spot and walks back; `wait` is the seconds it stands
+  there (2.4–5.6 by chance, at most 600). Two whose paths cross meet sooner or later unless one round takes both the same
+  time.
+- **Chance:** `phase` seeds the gait, the posture and the moment of every move: try another number when nobody sips at the
+  second of the still. Each figure has its own; give the same number to two who act in unison. `rate` is the tempo of
+  `work eat crouch hoeing sweep` (1).
 - **Height:** `y` metres above the ground; with `flat: true` above y = 0, for floors and stools. `scale` (1).
 - **Poses:** `pose` is one of `walk idle hold carry umbrella shamble`, which walk on a path and stand without one (`walk` on
   a path, else `idle`), or of `sit crouch work eat hoeing water sweep aim`, which stay on the spot: on a path they are
   carried along without a step, for somebody who rides. `sit` puts the hips 0.45 m above `y`: 0 on a chair, 0.42 on a bar
-  stool. `work` is two hands busy on a counter, a stove or a keyboard; `eat` is from bowl to mouth. Both take `desk`, the
-  height of the surface in metres above `y` (0.95 standing, 0.72 seated), and `seated: true` for the same on a chair.
-- **Attention:** `look: [x, z]` or `[x, y, z]` is a point of the scene that the figure comes back to between other looks: a
-  shop window, a float, a pot. `stage.talk(a, b, …)` starts a conversation: one speaks with the hands, the others look
-  over and nod, then the next one speaks. Put them 0.8–1.2 m apart with `yaw` towards each other.
+  stool. `crouch` picks things from the ground half a metre ahead and drops them 0.33 m ahead: stand a basket there. `work`
+  is two hands busy on a counter, a stove or a keyboard; `eat` is from bowl to mouth. Both take `desk`, the height of the
+  surface in metres above `y` (0.95 standing, 0.72 seated), and `seated: true` for the same on a chair.
+- **Attention:** `look: [x, z]` or `[x, y, z]` is a point of the scene that the figure comes back to between other looks, as
+  long as it is not behind its back: a shop window, a float, a pot. `stage.talk(a, b, …)` starts a conversation: one after
+  the other speaks with the hands for 4.6 s while the rest look over and nod. Name everybody in one call, and put them
+  0.8–1.2 m apart with `yaw` towards each other.
 - **Tools:** `toolR`, `toolL`: `hoe can basket lantern bat broom umbrella rod mug bag phone`. The tool decides the grip, in
   every pose above except the working ones: `mug` is sipped from, `phone` read, `basket` takes both hands. Pair `hoeing`
-  with `hoe`, `water` with `can`, `sweep` with `broom`.
+  with `hoe`, `water` with `can`, `sweep` with `broom`; in any other pose the end of a `hoe` or `broom` rests on the ground,
+  and on a path it is carried above it.
 - **Human:** colours for `skin top legs hair shoes eye` and, when worn, `hood cap beanie scarf gloves skirt`,
   `open` (shirt front), `pack packTrim`. Set to true: `long`, `bun` (hair), `coat`, `bare` (forearms). `eye` in the
   colour of the skin closes the eyes.
@@ -306,7 +312,8 @@ looks round and changes the posture of the arms. Never write joint angles. Pictu
   the front, +x the figure's left. The torso rises 0.47 m from it, 0.37 m wide and 0.23 m deep; the head is a ball of
   0.13 m round y 0.14; arms and legs hang to −y, a foot is a shoe round y −0.035. The hand is the origin of `toolR` and
   `toolL`; the pose says how a tool of your own is held: `hold` in front, `carry` in both hands, `umbrella` upright, any
-  other hanging. In the `sweep` pose a mop or rake that ends at y −0.95 stays on the floor.
+  other hanging. Name a tool as well to get its grip: with `toolR: 'mug'` a bottle drawn round the mug is sipped from. In
+  the `sweep` pose a mop or rake that ends at y −0.95 stays on the floor.
 - **Things that follow a figure:** `stage.where(actor, t)` is `[x, y, z]` of its feet, for a light in `update` or flies in `fx`.
 
 Give every figure a top, legs and hair at least 30 luma apart, and one thing the background does not have.
