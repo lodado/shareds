@@ -92,6 +92,8 @@ Metres, radians, y up. The default camera looks along −x −z at 30° pitch an
 - The painted ground reaches `cam.half` = 21.3 m from the world origin. Keep the scene centred there and move
   `cam.target`, not the set.
 - Walls that look to −x or −z are never seen. Leave them out, or cut them to a stub on interiors.
+- A free-standing roof `h` metres up hides the ground from `1.22 · h` behind its front edge on. An adult under it stays in
+  sight while closer to that edge than `1.22 · (h − 1.7)`: 3.2 m under a canopy of 4.3 m.
 - Kit and props take absolute heights: on a slope add `stage.ground(x, z)` to y. `stage.card` and figures do it themselves.
 
 ## Recipe keys
@@ -133,7 +135,7 @@ in brackets, and the ranges are those of the five worked scenes.
   `tweak`. Scenery is one mesh and does not move. `fx(stage, t)` runs every frame and calls `stage.emitFx`, at most `fxMax`
   (512) times. Both must depend on `t` alone.
 
-Presets for five times of day and a hall without windows: [lighting and grading](lighting-and-grading.md).
+Presets for six kinds of weather and hour and for a hall without windows: [lighting and grading](lighting-and-grading.md).
 
 ## Painting the ground
 
@@ -226,7 +228,8 @@ of any other character there, or pass your own rows of `#` and `.`. A sign band 
 - `bush(cards, kit, x, y, z, radius, o)`, and `crown(cards, kit, [{ c: [x, y, z], r }], o)` for hedges, ivy and hanging
   plants of any shape.
 - These three take the same leaves: `color`, `accent` and its share `accentP` (.25), `jitter` from leaf to leaf (.06), `sprite`,
-  `density`, `sway`, `inner` the colour of the dark volume under them, and `hollow: true` to leave that volume out.
+  `density` in leaves per square metre of surface (5.6, on bushes 11), `sway`, `inner` the colour of the dark volume under
+  them, and `hollow: true` to leave that volume out.
 - `pine(cards, kit, x, y, z, { h, w, color, inner, bark, sprite: 'snowpine' })`.
 - `stage.card(name, x, z, { tint, y, sway, v, pivot, n, cls, e })` stands one sprite on the ground; `cards.add`
   takes x, y, z instead. `tint` colours the plant, `v` fixes the variant, `cls: 0` lights it as a solid object.
@@ -237,7 +240,8 @@ Scatter flowers and crops in drifts or rows from `rng(seed)`, never evenly.
 
 ## Props
 
-Each is at real size, stands on y and turns by `ry` radians; at 0 its front looks to +z.
+Each is at real size, stands on y and turns by `ry` radians; at 0 its front looks to +z. They take `stage.kit`, the street
+lamp alone takes the `stage`.
 
 `crate(kit, x, y, z, size, ry, color)` · `jerry(kit, x, y, z, ry, color)` · `jug(kit, x, y, z, color)` ·
 `chair(kit, x, y, z, ry, color, seat)` · `table(kit, x, y, z, w, d, h, color, ry)` ·
@@ -319,8 +323,8 @@ Every round is the same and takes seconds: change the recipe, run `node scripts/
 at `shots/<name>-sheet.png` and `shots/<name>-figures.png`.
 
 1. `node scripts/catalogue.mjs` and its sheets, then settings, `control`, `surface`, and grey boxes for the masses.
-2. Figures and their paths. A contact is repaired now, not at the end. The check does not see one thing hiding another: look
-   at a long round with `node scripts/shot.mjs <name> --t 0,2,4,6,8,10`.
+2. Figures and their paths. A contact is repaired now, not at the end. The check names figures that are out of the picture,
+   not those that a post or a roof half hides: look at a long round with `node scripts/shot.mjs <name> --t 0,2,4,6,8,10`.
 3. Light, one layer at a time, on the lighting picture. A figure without a shadow looks pasted on.
 4. One corner to final quality, with a trial palette (step 6): it shows early which colours merge and which noise turns into
    speckle. Then the rest, props by use, with the trial palette out again.
@@ -345,4 +349,5 @@ at `shots/<name>-sheet.png` and `shots/<name>-figures.png`.
 | Nothing but noise at a distance     | grass above 8 tufts per metre, or flowers without drifts                 |
 | Colours shift after the palette     | the palette was fitted before the last light change                      |
 | `GL_INVALID` or a shader error      | `surface` is GLSL: floats need a point (`2.`), and every statement a `;` |
-| A `SyntaxError` without a line      | `shot.mjs` cannot tell; `node scripts/audit.mjs <name>` names the line   |
+| A `SyntaxError` without a line      | a browser does not tell: `check.mjs` and `audit.mjs <name>` name it      |
+| Too few calm blocks                 | see where on the sheet: covered blocks are calm, what shows is busy      |

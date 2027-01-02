@@ -12,7 +12,7 @@ import {
   Vector3,
 } from 'three'
 import { lookUp, onlyKnown, onlyNumbers } from './check.js'
-import { hex, TAU } from './math.js'
+import { hex, rgb, TAU } from './math.js'
 
 // The options of each call. One that belongs to another call would do nothing, so it stops the build.
 const EVERY = 'm e g s' // material, emissive, gloss, pattern seed
@@ -30,10 +30,11 @@ const OPTIONS = {
   rock: 'moss sx sz squash',
   sign: 'texel lift e',
 }
+const TEXTS = 'm skip top topM color moss'.split(' ')
 
 const check = (call, o) => {
   const own = OPTIONS[call].split(' ')
-  onlyKnown(o, call === 'sign' ? own : [...EVERY.split(' '), ...own], `${call}() option`)
+  onlyKnown(o, call === 'sign' ? own : [...EVERY.split(' '), ...own], `${call}() option`, TEXTS)
 }
 
 // Pattern numbers in the shader's MESH_FS pass.
@@ -84,6 +85,7 @@ export class Kit {
 
   // Runs fn with a local frame moved to x, y, z and turned by ry, rx, rz (radians).
   at(x, y, z, ry, fn, rx = 0, rz = 0, s = 1) {
+    onlyNumbers([x, y, z, ry, rx, rz, ...[s].flat()], 'A prop or a frame, [x, y, z, ry, rx, rz, scale]')
     this.stack.push(this.M.clone())
     const e = new Euler(rx, ry, rz, 'YXZ')
     const q = new Quaternion().setFromEuler(e)
@@ -118,7 +120,7 @@ export class Kit {
   }
 
   quad(a, b, c, d, color, o = {}) {
-    const col = typeof color === 'string' ? hex(color) : color
+    const col = rgb(color)
     const n = o.n ?? unit(cross(sub(b, a), sub(d, a)))
     const m = o.spec ?? this.spec('quad', o) // the other calls bring theirs
     const w = Math.hypot(...sub(b, a))
@@ -207,7 +209,7 @@ export class Kit {
   cyl(x, y, z, r0, r1, h, color, o = {}) {
     const seg = o.seg ?? 10
     const sp = this.spec('cyl', o)
-    const col = typeof color === 'string' ? hex(color) : color
+    const col = rgb(color)
     const top = o.top ? hex(o.top) : col
     const slope = (r0 - r1) / (h || 1)
     for (let i = 0; i < seg; i++) {
@@ -252,7 +254,7 @@ export class Kit {
     const R = Array.isArray(r) ? r : [r, r, r]
     const [su, sv] = [o.seg ?? 10, o.rings ?? 6]
     const sp = this.spec('sphere', o)
-    const col = typeof color === 'string' ? hex(color) : color
+    const col = rgb(color)
     const v0 = o.from ?? 0
     const v1 = o.to ?? 1
     const P = (i, j) => {
@@ -300,7 +302,7 @@ export class Kit {
   rbox(x, y, z, w, h, d, r, color, o = {}) {
     const [su, sv] = [o.seg ?? 16, o.rings ?? 8]
     const sp = this.spec('rbox', o)
-    const col = typeof color === 'string' ? hex(color) : color
+    const col = rgb(color)
     const half = [w / 2 - r, h / 2 - r, d / 2 - r]
     const dir = (i, j) => {
       const a = ((i + 0.5) / su) * TAU
@@ -327,7 +329,7 @@ export class Kit {
   // Polygon in the xy plane pushed along z. o.edge(p, q) may return { color, m, e, g } for the side between p and q.
   extrude(poly, depth, color, o = {}) {
     const sp = this.spec('extrude', o)
-    const col = typeof color === 'string' ? hex(color) : color
+    const col = rgb(color)
     const z0 = -depth / 2
     const z1 = depth / 2
     const area = poly.reduce((s, p, i) => {
@@ -447,7 +449,7 @@ export class Kit {
     const g = new IcosahedronGeometry(1, 1)
     const p = g.attributes.position
     const sp = this.spec('rock', { m: 'rock', ...o })
-    const base = typeof color === 'string' ? hex(color) : color
+    const base = rgb(color)
     const moss = o.moss ? hex(o.moss) : null
     const s0 = Math.floor(this.rnd() * 1000)
     const jit = (a, b, c) => {

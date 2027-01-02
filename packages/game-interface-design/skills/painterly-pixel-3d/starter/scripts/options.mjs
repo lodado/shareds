@@ -7,12 +7,14 @@ import { notScene, SCENE_NAME } from '../engine/check.js'
 export const text = (value) => ({ type: 'string', default: value })
 export const flag = { type: 'boolean', default: false }
 
-// The numbers in '3,20' or '640x360'.
-export function numbers(option, value, { by = ',', count = 0 } = {}) {
-  const parts = value.split(by)
-  const wrong = parts.some((part) => part.trim() === '' || !Number.isFinite(Number(part)))
-  if (!wrong && (count === 0 || parts.length === count)) return parts.map(Number)
-  const wanted = count === 1 ? 'one number' : `${count || 'one or more'} numbers with "${by}" between them`
+// The numbers in '3,20' or '640x360'. from and to: the least and the most each of them may be.
+export function numbers(option, value, { by = ',', count = 0, from = -Infinity, to = Infinity } = {}) {
+  const list = value.split(by).map((part) => (part.trim() === '' ? NaN : Number(part)))
+  const right = list.every((v) => Number.isFinite(v) && v >= from && v <= to)
+  if (right && (count === 0 || list.length === count)) return list
+  const range = from === -Infinity ? '' : ` from ${from} to ${to}`
+  const wanted =
+    count === 1 ? `one number${range}` : `${count || 'one or more'} numbers${range} with "${by}" between them`
   throw new Error(`--${option} takes ${wanted}, not "${value}"`)
 }
 

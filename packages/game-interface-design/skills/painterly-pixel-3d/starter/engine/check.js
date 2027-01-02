@@ -8,9 +8,16 @@ export function lookUp(table, name, what) {
   throw new Error(`Unknown ${what} "${name}". Known: ${Object.keys(table).join(', ')}`)
 }
 
-export function onlyKnown(given, known, what) {
+// texts: the keys that may hold text. Text or NaN anywhere else would count as zero or as the default, unnoticed.
+export function onlyKnown(given, known, what, texts = known) {
+  if (Object(given) !== given || Array.isArray(given))
+    throw new Error(`${JSON.stringify(given)} stands where { ${what}: value } belongs`)
   const unknown = Object.keys(given).filter((key) => !known.includes(key))
   if (unknown.length > 0) throw new Error(`Unknown ${what} "${unknown.join('", "')}". Known: ${known.join(', ')}`)
+  const wrong = Object.keys(given).find(
+    (key) => Number.isNaN(given[key]) || (typeof given[key] === 'string' && !texts.includes(key)),
+  )
+  if (wrong) throw new Error(`The ${what} "${wrong}" takes a number, not ${JSON.stringify(given[wrong]) ?? 'NaN'}`)
 }
 
 // So does a number that is none, from an argument that was left out or two that changed places.

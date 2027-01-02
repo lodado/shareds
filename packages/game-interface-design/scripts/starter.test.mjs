@@ -12,6 +12,7 @@ import { fitPicture } from '../skills/painterly-pixel-3d/starter/engine/fit.js'
 import { polySdf } from '../skills/painterly-pixel-3d/starter/engine/math.js'
 import { pathLength } from '../skills/painterly-pixel-3d/starter/engine/motion.js'
 import { contacts } from '../skills/painterly-pixel-3d/starter/scripts/contacts.mjs'
+import { numbers } from '../skills/painterly-pixel-3d/starter/scripts/options.mjs'
 
 // Structural and headless checks that need no install; typecheck, Steiger, build and browser run in a copy.
 const STARTER = fileURLToPath(new URL('../skills/threejs-game-wireframe/starter/', import.meta.url))
@@ -186,7 +187,22 @@ test('the contact audit reports a pair once when one of them walks within half a
   assert.deepEqual(beside(0.49), ['actors'])
   assert.deepEqual(beside(0.51), [])
   assert.deepEqual(beside(0.1, { y: 2.6 }), [], 'someone on the floor above is not in the way')
-  assert.deepEqual(kinds({ actors: [stander([0, 0]), stander([0, 0.1])] }), [], 'two people sitting close stay close')
+  const still = (gap) => kinds({ actors: [stander([0, 0]), stander([0, gap])] })
+  assert.deepEqual(still(0.24), ['actors'], 'two on one spot')
+  assert.deepEqual(still(0.26), [], 'two side by side on a bench')
+})
+
+test('the contact audit finds a figure that stands in a wall or a bush, not one that leans on it or sits', () => {
+  // on the spot the body counts as 0.08 m to either side, from hip to shoulder
+  const beside = (x, more) => kinds({ walls: [sheet(x, [-1, 1], TALL)], actors: [stander([0, 0], more)] })
+  assert.deepEqual(beside(0.07), ['scenery'])
+  assert.deepEqual(beside(0.09), [])
+  assert.deepEqual(beside(0.07, { pose: 'sit' }), [], 'a chair touches whoever sits in it')
+  const counter = (top) => kinds({ walls: [sheet(0, [-1, 1], [0, top])], actors: [stander([0, 0])] })
+  assert.deepEqual(counter(0.79), [])
+  assert.deepEqual(counter(0.81), ['scenery'])
+  const leaves = [1, 1.1, 1.2].map((y) => [0, y, 0])
+  assert.deepEqual(kinds({ leaves, actors: [stander([0, 0])] }), ['foliage'])
 })
 
 test('the contact audit finds two walkers whose rounds bring them together only after minutes', () => {
@@ -246,12 +262,28 @@ test('a misspelt name, a missing number and an odd scene name are refused', () =
   onlyKnown({ seg: 3 }, ['seg', 'rings'], 'option')
   const message = 'Unknown option "ring". Known: seg, rings'
   assert.throws(() => onlyKnown({ seg: 3, ring: 4 }, ['seg', 'rings'], 'option'), { message })
+  const painted = (o) => onlyKnown(o, ['seg', 'color'], 'option', ['color'])
+  painted({ seg: 3, color: '#ffffff' })
+  assert.throws(() => painted({ seg: 'many' }), { message: 'The option "seg" takes a number, not "many"' })
+  assert.throws(() => painted(2), { message: '2 stands where { option: value } belongs' })
+  assert.throws(() => painted('#ffffff'), { message: '"#ffffff" stands where { option: value } belongs' })
   onlyNumbers([0, -1.5], 'A corner')
   for (const wrong of [undefined, null, Number.NaN, '2']) {
     assert.throws(() => onlyNumbers([0, wrong], 'A corner'), { message: `A corner: not a number in [0, ${wrong ?? ''}]` })
   }
   for (const name of ['lane', 'last-train', 'alley_2']) assert.match(name, SCENE_NAME)
   for (const name of ['', '../lane', 'my lane', 'lane.js', '골목']) assert.doesNotMatch(name, SCENE_NAME)
+})
+
+test('a number on the command line is refused when it is none or out of its range', () => {
+  assert.deepEqual(numbers('t', '3, 15.5'), [3, 15.5])
+  assert.deepEqual(numbers('size', '640x360', { by: 'x', count: 2 }), [640, 360])
+  const many = (wrong) => ({ message: `--t takes one or more numbers with "," between them, not "${wrong}"` })
+  for (const wrong of ['', '3,', 'three', '3;15', 'Infinity']) assert.throws(() => numbers('t', wrong), many(wrong))
+  const zoom = (value) => numbers('zoom', value, { count: 1, from: 0.1, to: 16 })
+  assert.deepEqual([...zoom('0.1'), ...zoom('16')], [0.1, 16])
+  const one = (wrong) => ({ message: `--zoom takes one number from 0.1 to 16, not "${wrong}"` })
+  for (const wrong of ['0', '-1', '16.1', '2,3']) assert.throws(() => zoom(wrong), one(wrong))
 })
 
 test('a ground shape measures the same whether its outline repeats the first point or not', () => {
@@ -276,8 +308,8 @@ test('the painterly scene reference names every key, option, material, sprite, p
   const quoted = (text) => [...text.matchAll(/'(?<words>[^']+)'/g)].flatMap((m) => m.groups.words.split(' '))
   const named = (text, pattern) => [...text.matchAll(pattern)].map((m) => m.groups.name)
   const entry = /^ {2}(?<name>\w+)[(:]/gm
-  // A list written into the call itself: onlyKnown(o, ['tint', 'sway'], 'card option')
-  const inline = (file, kind) => quoted(engine(file).split(`], '${kind}')`)[0].split('onlyKnown(').at(-1))
+  // A list written into the call itself: onlyKnown(o, ['tint', 'sway'], 'card option', ['tint'])
+  const inline = (file, kind) => quoted(engine(file).split(`], '${kind}'`)[0].split('onlyKnown(').at(-1))
   const known = {
     'Recipe keys': { 'recipe key': quoted(list('stage.js', 'KEYS')) },
     'Solid geometry': {

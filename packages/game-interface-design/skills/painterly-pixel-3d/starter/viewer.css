@@ -190,8 +190,9 @@ h1 {
   color: var(--soft);
   overflow-wrap: anywhere;
 }
+/* Empty it takes no room, but it stays there for screen readers: they announce what changes, not what appears. */
 .note:empty {
-  display: none;
+  margin: 0;
 }
 
 /* viewer.js sets the size, always a whole number of device pixels for each pixel of the picture. */

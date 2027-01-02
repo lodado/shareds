@@ -24,7 +24,7 @@ frame.png --ref reference.png` puts both side by side.
 | Metric                 | How it is computed                                                                                  | What it controls                       | Default target                             |
 | ---------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------ |
 | Luma percentiles       | p5, p25, p50, p75, p95 of Rec. 601 luma, 0–255                                                      | value structure, exposure, contrast    | reference ±12 for p5–p95                   |
-| Dark pixels            | share of pixels under luma 45                                                                       | readable shadows at night              | ≤ 25%                                      |
+| Dark pixels            | share of pixels under luma 45                                                                       | readable shadows at night              | ≤ 30%                                      |
 | Saturation percentiles | p5, p50, p95 of HSV saturation                                                                      | colour intensity budget                | median ±0.05                               |
 | Local contrast         | mean of summed RGB difference between horizontal neighbours                                         | texture frequency, noise               | ≤ 1.3× reference                           |
 | Calm blocks            | share of 16 × 16 px blocks whose luma deviates by less than 12 (standard deviation)                 | rest areas, readability                | ≥ 25%, ≥ 20% if tiled roofs fill the frame |
@@ -40,20 +40,21 @@ resampled frame, every standing figure filled in a flat colour of its own, saved
 is not worth it, measure three figures with a ruler and take 18 as the only silhouette target.
 
 **Without a reference**, the worked frame with the closest light stands in for it: luma, saturation and local contrast keep
-their tolerances, and the silhouette step has to reach a median of 30, just under the lowest of the six. Luma follows the
+their tolerances, and the silhouette step has to reach a median of 30, just under the lowest of the seven. Luma follows the
 value structure: when your scene holds much more sky, snow or darkness than the worked frame, write the shifted percentiles
 and the reason in the sheet of section 4 before look-dev starts, never after a failed gate.
 
 | Light, subject                      | Luma p5 / p25 / p50 / p75 / p95 | Saturation p5 / p50 / p95 | Local contrast | Calm blocks | Silhouette step, median |
 | ----------------------------------- | ------------------------------- | ------------------------- | -------------- | ----------- | ----------------------- |
 | Overcast noon, farm road            | 78 / 102 / 120 / 137 / 157      | .11 / .34 / .39           | 29             | 37%         | 42                      |
+| Clear noon, petrol station          | 56 / 99 / 138 / 192 / 214       | .06 / .25 / .70           | 22             | 25%         | 69                      |
 | Night, lit interior                 | 29 / 49 / 69 / 88 / 129         | .11 / .33 / .65           | 26             | 30%         | 33                      |
 | Neon rain, shop street              | 32 / 47 / 58 / 100 / 188        | .08 / .48 / .69           | 23             | 36%         | 72                      |
 | Dawn mist, lake camp                | 66 / 108 / 124 / 145 / 194      | .17 / .31 / .62           | 22             | 40%         | 33                      |
 | Snowy dusk, courtyard of old houses | 26 / 62 / 111 / 171 / 184       | .19 / .33 / .70           | 37             | 20%         | 55                      |
 | Hall without windows, night station | 25 / 48 / 74 / 110 / 181        | .06 / .36 / .58           | 20             | 33%         | 72                      |
 
-The starter draws the third one: `node scripts/check.mjs rainy-alley` gives its sheets to lay beside yours.
+The starter draws the neon rain: `node scripts/check.mjs rainy-alley` gives its sheets to lay beside yours.
 
 ## 3. Estimate the camera
 

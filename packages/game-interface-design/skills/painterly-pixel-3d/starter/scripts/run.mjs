@@ -16,9 +16,9 @@ export function runNode(script, args, { quiet = false } = {}) {
 }
 
 export function runPython(script, args) {
-  for (const [command, ...before] of PYTHONS) {
-    const { error, status } = spawnSync(command, [...before, beside(script), ...args], { stdio: 'inherit' })
-    if (error?.code !== 'ENOENT') return status ?? 1
-  }
-  throw new Error(`${script} needs Python. Install uv, or Python with Pillow and NumPy`)
+  const works = ([command, ...before]) => spawnSync(command, [...before, '-c', 'import numpy, PIL']).status === 0
+  const python = PYTHONS.find(works)
+  if (!python) throw new Error(`${script} needs uv, or Python 3 with Pillow and NumPy`)
+  const [command, ...before] = python
+  return spawnSync(command, [...before, beside(script), ...args], { stdio: 'inherit' }).status ?? 1
 }

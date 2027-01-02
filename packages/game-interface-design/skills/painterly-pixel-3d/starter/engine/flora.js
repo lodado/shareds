@@ -1,7 +1,7 @@
 // Sprite sheets drawn texel by texel, and the plants assembled from them.
 // Tinted texels (alpha 128) take the instance tint; opaque texels (alpha 255) keep their own colour.
 import { lookUp, onlyKnown, onlyNumbers } from './check.js'
-import { clamp, hex, lerp, rng, TAU } from './math.js'
+import { clamp, hex, lerp, rgb, rng, TAU } from './math.js'
 
 // One of three values by the sign of n.
 const bySign = (n, negative, zero, positive) => [negative, zero, positive][Math.sign(n) + 1]
@@ -443,14 +443,14 @@ export class Cards {
 
   // tint, sway in pixels, pivot 0 foot to 1 top, n normal, cls .5 foliage or 0 solid, e emissive, v fixed variant.
   add(name, x, y, z, o = {}) {
-    onlyKnown(o, ['tint', 'sway', 'pivot', 'n', 'cls', 'e', 'v'], 'card option')
+    onlyKnown(o, ['tint', 'sway', 'pivot', 'n', 'cls', 'e', 'v'], 'card option', ['tint'])
     onlyNumbers([x, y, z], 'A card')
     const list = lookUp(this.sheet.names, name, 'sprite')
     const rect = list[(o.v ?? Math.floor(this.r() * list.length)) % list.length]
     const d = this.data
     d.iPos.push(x, y, z)
     d.iNrm.push(...(o.n ?? [0, 1, 0]))
-    d.iTint.push(...(typeof o.tint === 'string' ? hex(o.tint) : o.tint ?? [1, 1, 1]))
+    d.iTint.push(...rgb(o.tint ?? [1, 1, 1]))
     d.iRect.push(...rect)
     d.iMisc.push(o.pivot ?? 0, o.sway ?? 0, o.cls ?? 0.5, o.e ?? 0)
   }
@@ -467,11 +467,13 @@ const radii = (blob) => (Array.isArray(blob.r) ? blob.r : [blob.r, blob.r, blob.
 const CROWN = 'color inner sprite hollow density accent accentP jitter sway'.split(' ') // and of a bush
 const TREE = [...CROWN, ...'h w bark trunk blobs'.split(' ')]
 const PINE = 'h w color inner bark sprite'.split(' ')
+const TEXTS = 'color inner sprite accent bark'.split(' ')
 
 // Leaf cards on a cluster of ellipsoids { c: centre, r: radius or [rx, ry, rz] }, over a dark inner volume.
 // Normals come from the whole crown, so light reads as volume, not noise.
 export function crown(cards, kit, blobs, o = {}) {
-  onlyKnown(o, CROWN, 'crown or bush option')
+  onlyKnown(o, CROWN, 'crown or bush option', TEXTS)
+  blobs.forEach((b) => onlyNumbers([...b.c, ...radii(b)], 'A plant, [x, y, z, radius]'))
   const r = cards.r
   const base = hex(o.color ?? '#6d8a4a')
   const inner = hex(o.inner ?? '#36482f')
@@ -508,7 +510,8 @@ export function crown(cards, kit, blobs, o = {}) {
 
 // Broadleaf tree: trunk, limbs and a crown of several blobs. h height and w crown radius, in metres.
 export function tree(cards, kit, x, y, z, o = {}) {
-  onlyKnown(o, TREE, 'tree option')
+  onlyKnown(o, TREE, 'tree option', TEXTS)
+  onlyNumbers([x, y, z], 'A tree, [x, y, z]')
   const { h = 5, w = 1.7, bark = '#5f4d42', trunk = 0.42, blobs: n = 6, ...leaves } = o
   const r = cards.r
   const th = h * trunk
@@ -539,7 +542,8 @@ export function tree(cards, kit, x, y, z, o = {}) {
 
 // Conifer: tiers of boughs round a dark cone. sprite 'snowpine' puts snow on them.
 export function pine(cards, kit, x, y, z, o = {}) {
-  onlyKnown(o, PINE, 'pine option')
+  onlyKnown(o, PINE, 'pine option', TEXTS)
+  onlyNumbers([x, y, z], 'A pine, [x, y, z]')
   const r = cards.r
   const h = o.h ?? 6
   const w = o.w ?? 1.5

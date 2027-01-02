@@ -21,8 +21,8 @@ const { values: o, positionals } = parseArgs({
   },
 })
 const scene = sceneName(positionals)
-const [width, height] = numbers('size', o.size, { by: 'x', count: 2 })
-const [ratio] = numbers('ratio', o.ratio, { count: 1 })
+const [width, height] = numbers('size', o.size, { by: 'x', count: 2, from: 200, to: 8192 })
+const [ratio] = numbers('ratio', o.ratio, { count: 1, from: 0.5, to: 8 })
 const blind = o['no-webgl']
 
 // Runs inside the page: waits for the first frame, pauses, and returns the picture's place in device pixels,

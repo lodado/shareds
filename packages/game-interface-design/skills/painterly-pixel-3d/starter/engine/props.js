@@ -17,8 +17,7 @@ export const wheel = (k, x, y, z, r, w, hub = '#8b9098') =>
   )
 
 // Side profile pushed across the width: u runs along +z, v is height.
-export const profile = (k, pts, width, color, o = {}) =>
-  k.at(o.x ?? 0, 0, 0, -PI / 2, () => k.extrude(pts, width, color, o))
+export const profile = (k, pts, width, color, o = {}) => k.at(0, 0, 0, -PI / 2, () => k.extrude(pts, width, color, o))
 
 // Vehicles stand at the origin with the nose along +z: place them with kit.at(x, 0, z, turn, () => pickup(kit)).
 export function pickup(k, o = {}) {

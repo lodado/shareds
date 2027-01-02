@@ -149,7 +149,7 @@ or a cause. Recipes and budgets: [asset production](references/asset-production.
 
 **Gate:** median silhouette step at least that of the calibration frame, and no actor below 18/255; every
 light has a source and every character a shadow; the lighting layer alone still explains the time of day.
-Presets for noon, night interior, neon rain, dawn mist, snowy dusk and a hall without windows:
+Presets for overcast and clear noon, night interior, neon rain, dawn mist, snowy dusk and a hall without windows:
 [lighting and grading](references/lighting-and-grading.md).
 
 ## Stage 6 — Grading and palette lock

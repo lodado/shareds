@@ -149,7 +149,11 @@ function complaint(method, params) {
   if (method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(params.type)) {
     return params.args.map((arg) => arg.value ?? arg.description).join(' ')
   }
-  if (method === 'Log.entryAdded' && params.entry.level === 'error') return `${params.entry.text} ${params.entry.url}`
+  if (method === 'Log.entryAdded') {
+    const { level, text, url = '' } = params.entry
+    // A call that WebGL refuses draws nothing, and to the browser it is a mere warning, like its notes on speed
+    if (level === 'error' || text.includes('INVALID_')) return `${text} ${url}`
+  }
   return null
 }
 

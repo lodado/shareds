@@ -17,7 +17,7 @@ const { values: o, positionals } = parseArgs({
     turn: text('0'),
     view: text('final'),
     size: text('640x360'),
-    zoom: text('0'),
+    zoom: text(''),
     crop: text(''),
     out: text('shots'),
     bench: flag,
@@ -96,14 +96,14 @@ const frames = numbers('t', o.t).flatMap((t) =>
 const job = {
   scene,
   frames,
-  size: numbers('size', o.size, { by: 'x', count: 2 }),
-  zoom: numbers('zoom', o.zoom, { count: 1 })[0],
+  size: numbers('size', o.size, { by: 'x', count: 2, from: 16, to: 4096 }),
+  zoom: o.zoom ? numbers('zoom', o.zoom, { count: 1, from: 0.1, to: 16 })[0] : 0,
   crop: o.crop ? numbers('crop', o.crop, { count: 4 }) : null,
   bench: o.bench ? 40 : 0,
 }
 if (job.crop) {
   const [x, y, w, h] = job.crop
-  if (job.zoom === 0) throw new Error('--crop names the part that --zoom enlarges: give both')
+  if (!job.zoom) throw new Error('--crop names the part that --zoom enlarges: give both')
   if (Math.min(x, y) < 0 || x + w > job.size[0] || y + h > job.size[1])
     throw new Error(`--crop ${o.crop} leaves the picture of ${o.size}`)
 }

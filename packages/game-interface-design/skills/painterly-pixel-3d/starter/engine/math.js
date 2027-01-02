@@ -121,4 +121,6 @@ export const hex = (h) => {
   const n = Number.parseInt(h.slice(1), 16)
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
 }
+// A colour that may be [r, g, b] already, each from 0 to 1.
+export const rgb = (color) => (Array.isArray(color) ? color : hex(color))
 export const toLinear = (c) => c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))

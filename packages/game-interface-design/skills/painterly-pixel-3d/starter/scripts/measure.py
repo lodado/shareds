@@ -20,10 +20,14 @@ BLOCK, CALM = 16, 12  # a block of 16 x 16 pixels whose luma deviates by less th
 SMALL = 120  # a character that shows fewer pixels than this has no silhouette to measure
 
 LIMITS = {
-    f"pixels under luma {DARK} %": ("at most", 25),
-    "calm blocks %": ("at least", 25),  # 20 will do where tiled roofs fill the frame
+    f"pixels under luma {DARK} %": ("at most", 30),
+    "calm blocks %": ("at least", 25),
     "orphan pixels %": ("at most", 1),
     "colours": ("at most", 96),
+}
+ADVICE = {
+    "calm blocks %": "20 will do where tiled roofs fill the frame",
+    "colours": "as expected until a palette is fitted",
 }
 STEP, MEDIAN = 18, 30  # silhouette step of every character, and of the one in the middle
 
@@ -116,7 +120,9 @@ class Report:
         if self.check and word:
             good = value <= limit if word == "at most" else value >= limit
             line = f"{line:68} {'PASS' if good else 'FAIL'}, {word} {limit}"
-            self.missed += [] if good else [name]
+            if not good:
+                self.missed.append(name)
+                line += f" ({ADVICE[name]})" if name in ADVICE else ""
         print(line)
 
 

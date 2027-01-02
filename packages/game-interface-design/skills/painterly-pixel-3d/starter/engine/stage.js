@@ -3,7 +3,7 @@ import { actorKit } from './actors.js'
 import { lookUp, onlyKnown, onlyNumbers } from './check.js'
 import { Cards } from './flora.js'
 import { Kit } from './kit.js'
-import { hex, RAD, TAU, toLinear } from './math.js'
+import { RAD, rgb, TAU, toLinear } from './math.js'
 import { pathLength } from './motion.js'
 
 export const MAX_LIGHTS = 24
@@ -23,17 +23,33 @@ const KEYS = {
   grass: 'cells spread',
 }
 
+const TEXTS = {
+  recipe: 'title back surface glsl'.split(' '),
+  group: 'color sky ground fill'.split(' '), // the colours in sun, fog, wet and rays
+}
+
 function checkRecipe(recipe) {
-  onlyKnown(recipe, KEYS.recipe.split(' '), 'recipe key')
+  if (!recipe) throw new Error('The scene file exports no recipe: export default { ... }')
+  onlyKnown(recipe, KEYS.recipe.split(' '), 'recipe key', TEXTS.recipe)
   Object.entries(KEYS).forEach(([name, keys]) => {
-    if (recipe[name]) onlyKnown(recipe[name], keys.split(' '), `recipe.${name} key`)
+    if (recipe[name]) onlyKnown(recipe[name], keys.split(' '), `recipe.${name} key`, TEXTS.group)
   })
   const missing = ['sun', 'surface', 'build'].filter((name) => !recipe[name])
   if (missing.length > 0) throw new Error(`The recipe needs ${missing.join(', ')}`)
   if (recipe.grass && !recipe.grass.cells) throw new Error('recipe.grass needs cells, the number of them per side')
+  for (const [name, list] of [
+    ['sun.dir', recipe.sun.dir],
+    ['cam.target', recipe.cam?.target ?? [0, 0, 0]],
+  ]) {
+    if (list?.length !== 3) throw new Error(`recipe.${name} is three numbers, [x, y, z]`)
+    onlyNumbers(list, `recipe.${name}`)
+  }
+  const masks = recipe.control?.(0, 0) ?? [0, 0, 0, 0]
+  if (masks.length !== 4) throw new Error('control(x, z) returns four numbers in a list, for k.r, k.g, k.b and k.a')
+  onlyNumbers(masks, 'What control(0, 0) returns')
 }
 
-const linear = (color) => toLinear(typeof color === 'string' ? hex(color) : color)
+const linear = (color) => toLinear(rgb(color))
 
 export class Stage {
   constructor(recipe, sprites) {
@@ -64,7 +80,10 @@ export class Stage {
   }
 
   // Ground point [x, z] under a screen offset in low-resolution pixels from the frame centre, y up.
-  at(sx, sy) {
+  at(sx, sy, ...more) {
+    // A prop that was given the stage calls this at() with five arguments, and nothing of it would be drawn
+    if (more.length > 0) throw new Error('Shapes and props take stage.kit, not the stage: crate(stage.kit, x, y, z)')
+    onlyNumbers([sx, sy], 'stage.at(sx, sy)')
     const { ppm, pitch, yaw, target } = this.cam
     const a = yaw * RAD
     const u = sx / ppm
@@ -77,8 +96,10 @@ export class Stage {
   }
 
   // A sprite card standing on the ground; y lifts it.
-  card(name, x, z, { y = 0, ...o } = {}) {
-    this.cards.add(name, x, this.ground(x, z) + y, z, o)
+  card(name, x, z, o = {}) {
+    if (typeof o === 'number') throw new Error('stage.card(name, x, z) stands on the ground: the option y lifts it')
+    const { y = 0, ...rest } = o
+    this.cards.add(name, x, this.ground(x, z) + y, z, rest)
   }
 
   // A practical light. box, two opposite corners [x, y, z], stops it at the walls. Change .k in update() to flicker.
@@ -93,6 +114,7 @@ export class Stage {
 
   // Visible light shaft under a lamp: r0 at the lamp, r1 at h metres below it, a is its strength.
   cone([x, y, z], r0, r1, h, color, a, seg = 12) {
+    onlyNumbers([x, y, z, r0, r1, h, a, seg], 'A cone, [x, y, z, r0, r1, h, a, seg]')
     const rim = (i, r, height) => {
       const angle = (i / seg) * TAU
       return [x + Math.cos(angle) * r, height, z + Math.sin(angle) * r]
@@ -107,9 +129,13 @@ export class Stage {
     if (this.actors.length === MAX_ACTORS) throw new Error(`A scene holds ${MAX_ACTORS} actors at most`)
     const defaults = { pose: 'idle', pos: [0, 0], yaw: 0, scale: 1, rate: 1, steps: 8 }
     const actor = { ...defaults, phase: this.actors.length * 1.7, ...o, kit: actorKit(o) }
-    const { path, pos, yaw, scale, speed = 1, start = 0 } = actor
-    for (const [x, z] of path ?? [pos]) onlyNumbers([x, z, yaw, scale], 'An actor, [x, z, yaw, scale]')
+    const { path, pos, y = 0, yaw, scale, rate, steps, phase, speed = 1, start = 0, loop } = actor
+    for (const [x, z, ...more] of path ?? [pos]) {
+      if (more.length > 0) throw new Error('An actor stands at [x, z]: its height is the key y')
+      onlyNumbers([x, z, y, yaw, scale, rate, steps, phase], 'An actor, [x, z, y, yaw, scale, rate, steps, phase]')
+    }
     if (!(speed > 0 && start >= 0)) throw new Error('An actor needs speed above 0 and start from 0: reverse the path')
+    if (loop && loop !== 'bounce') throw new Error(`The loop of an actor is 'bounce' or left out, not ${loop}`)
     if (path) {
       actor.len = pathLength(path)
       const stuck =
@@ -122,7 +148,8 @@ export class Stage {
 
   // One effect sprite for this frame; call it from the recipe's fx().
   emitFx(name, x, y, z, o = {}) {
-    onlyKnown(o, ['v', 'color', 'k', 'a', 'pivot', 'add', 's'], 'effect option')
+    onlyKnown(o, ['v', 'color', 'k', 'a', 'pivot', 'add', 's'], 'effect option', ['color'])
+    onlyNumbers([x, y, z], 'An effect, [x, y, z]')
     const list = lookUp(this.cards.sheet.names, name, 'sprite')
     const fx = this.effects
     if (fx.count === fx.max) {

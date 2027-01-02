@@ -1,10 +1,13 @@
-// What a still frame does not show: figures that walk into each other, into walls or bushes, and walks that start
-// over in view. Reads a built Stage as plain data, so it needs no browser and no GPU.
+// What a still frame does not show: figures that walk into each other, into walls or bushes, or stand in them, and
+// walks that start over in view. Reads a built Stage as plain data, so it needs no browser and no GPU.
 import { period, place, WALK } from '../engine/motion.js'
 
 const RAD = Math.PI / 180
 const BODY = { half: 0.2, knee: 0.4, hip: 0.8, shoulder: 1.5, head: 1.9, reach: 0.6 } // metres; reach: open umbrella
-const CLOSE = 0.5 // metres between two figures
+const SPINE = 0.08 // metres: half of what counts of a figure on the spot, which may lean on things
+const RESTS = ['sit', 'crouch'] // these touch what they rest on
+const CLOSE = 0.5 // metres between two figures when one of them walks
+const TOUCH = 0.25 // and between two on the spot, who may sit side by side
 const WATCH = 3600 // seconds: rounds of different length bring two figures together late
 const TICK = 0.25 // seconds between two looks at a pair
 const STEP = 0.2 // metres between two samples of a walk
@@ -32,25 +35,30 @@ function meetings(stage) {
   const { actors } = stage
   const tracks = actors.map((actor) => track(stage, actor))
   const found = []
-  const watch = (i, j) => {
-    let [least, first] = [CLOSE, 0]
+  const watch = (i, j, limit) => {
+    let [least, first] = [limit, 0]
     tracks[i].forEach((p, k) => {
       const q = tracks[j][k]
       const gap = Math.hypot(p[0] - q[0], p[2] - q[2])
       if (gap >= least || Math.abs(p[1] - q[1]) >= BODY.head) return
-      if (least === CLOSE) first = k * TICK
+      if (least === limit) first = k * TICK
       least = gap
     })
-    if (least === CLOSE) return
+    if (least === limit) return
     const text = `${name(stage, i)} and ${name(stage, j)} come within ${least.toFixed(2)} m, first at ${first} s`
     found.push({ kind: 'actors', text })
   }
-  actors.forEach((a, i) => actors.forEach((b, j) => j > i && (a.path || b.path) && watch(i, j)))
+  actors.forEach((a, i) => actors.forEach((b, j) => j > i && watch(i, j, a.path || b.path ? CLOSE : TOUCH)))
   return found
 }
 
-// The body as a box from knee to shoulder at every step of one round.
+// The body as a box from knee to shoulder at every step of one round; of a figure on the spot no more than the chest.
 function steps(stage, actor) {
+  if (!actor.path) {
+    const [x, y, z] = feet(stage, actor, 0)
+    const [low, high] = [BODY.hip, BODY.shoulder].map((v) => y + v * actor.scale)
+    return [{ t: 0, x, z, low: [x - SPINE, low, z - SPINE], high: [x + SPINE, high, z + SPINE] }]
+  }
   const speed = actor.speed ?? WALK
   const half = BODY.half * actor.scale
   const list = []
@@ -120,6 +128,7 @@ function obstacles(stage, { pos, leaves }, i) {
   const report = (kind, what, hits) => {
     if (hits.length === 0) return []
     const [{ t, x, z }] = hits
+    if (!actor.path) return [{ kind, text: `${name(stage, i)} stands inside ${what} at ${at(x, z)}` }]
     const where = `at ${hits.length} of ${walk.length} steps, first at ${t.toFixed(1)} s near ${at(x, z)}`
     return [{ kind, text: `${name(stage, i)} walks through ${what} ${where}` }]
   }
@@ -140,6 +149,7 @@ function visible(stage, actor, [x, z], turn) {
 // Without 'bounce' a walk jumps from its last point to its first. Nobody may see that, whichever way the view turns.
 function jumps(stage, i) {
   const actor = stage.actors[i]
+  if (!actor.path) return []
   const ends = [actor.path[0], actor.path.at(-1)]
   const closed = Math.hypot(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]) < SEAM
   if (actor.loop === 'bounce' || closed) return []
@@ -152,7 +162,7 @@ function jumps(stage, i) {
 }
 
 export function contacts(stage) {
-  const walkers = stage.actors.flatMap((actor, i) => (actor.path ? [i] : []))
+  const upright = stage.actors.flatMap(({ path, pose }, i) => (path || !RESTS.includes(pose) ? [i] : []))
   const around = surroundings(stage)
-  return [...meetings(stage), ...walkers.flatMap((i) => [...obstacles(stage, around, i), ...jumps(stage, i)])]
+  return [...meetings(stage), ...upright.flatMap((i) => [...obstacles(stage, around, i), ...jumps(stage, i)])]
 }

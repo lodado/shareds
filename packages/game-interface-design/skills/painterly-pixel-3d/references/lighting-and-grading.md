@@ -21,21 +21,21 @@ little help from texture.
 ## Presets
 
 Colours are sRGB, intensities multiply linear colour, directions point toward the light (x right-down, y up, z
-left-down on screen at 45° yaw; the noon preset was lit at 0° yaw, where x is right and z points at the
-viewer).
+left-down on screen at 45° yaw; the overcast noon was lit at 0° yaw, where x is right and z points at
+the viewer).
 
-|                   | Overcast noon          | Night, lit interior                                      | Neon rain                                                   | Dawn mist                         | Snowy dusk                      | Hall without windows                       |
-| ----------------- | ---------------------- | -------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------- | ------------------------------- | ------------------------------------------ |
-| Key               | `#fff2d8` 0.50         | `#9fbcf0` 0.50                                           | `#7f9fd0` 0.16                                              | `#ffbd85` 1.00                    | `#ffab6a` 0.95                  | `#e4f4e8` 0.32                             |
-| Key direction     | −.44 .86 .36           | −.62 .72 .20                                             | .20 .95 .25                                                 | .50 .52 −.62                      | −.78 .50 .28                    | 0 .80 .60                                  |
-| Sky ambient       | `#c9d4de` 0.86         | `#5b76b4` 0.56                                           | `#4d6e98` 0.50                                              | `#8ea2d2` 0.62                    | `#7c98d8` 0.66                  | `#8492bc` 0.66                             |
-| Bounce            | `#8f8a72` 0.60         | `#2e3a62` 0.60                                           | `#2a3350` 0.60                                              | `#77627c` 0.50                    | `#8d9ac8` 0.52                  | `#4e5878` 0.55                             |
-| Practicals        | none                   | tungsten `#ffc67c`, fire `#ff8236`, television `#84b4ff` | white-green `#e6fbf4`, sign `#ff6f8c`, food stall `#ffb45c` | fire `#ff8f45`, lantern `#ffc878` | paper doors `#ffae58`           | tubes `#e2f8e2`, vending machine `#c4ecff` |
-| Character fill    | none                   | `#8fa6d8` 0.30                                           | `#a9bede` 0.36                                              | `#c9b2c4` 0.14                    | `#b9bfe6` 0.16                  | `#c4d2ea` 0.20                             |
-| Fog               | none                   | `#4d6088` 0.42                                           | `#5d7ea4` 0.22                                              | `#f8cdb0` 0.62 plus aerial 0.62   | `#b7a8cf` 0.18 plus aerial 0.30 | `#171c2c` aerial 0.40                      |
-| Bloom (threshold) | 0                      | 0.55 (0.85)                                              | 0.60 (0.80)                                                 | 0.32 (0.90)                       | 0.42 (0.95)                     | 0.45 (0.90)                                |
-| Grade             | lift 0.078, gain 0.915 | gain 1.04                                                | gain 1.03                                                   | gain 1.07, gamma 1.09             | gain 1.00                       | lift 0.02, gain 0.96, saturation 0.86      |
-| Palette           | 80                     | 88                                                       | 92                                                          | 84                                | 80                              | 96                                         |
+|                   | Overcast noon          | Clear noon                            | Night, lit interior                                      | Neon rain                                                   | Dawn mist                         | Snowy dusk                      | Hall without windows                       |
+| ----------------- | ---------------------- | ------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------- | ------------------------------- | ------------------------------------------ |
+| Key               | `#fff2d8` 0.50         | `#fff0cc` 1.04                        | `#9fbcf0` 0.50                                           | `#7f9fd0` 0.16                                              | `#ffbd85` 1.00                    | `#ffab6a` 0.95                  | `#e4f4e8` 0.32                             |
+| Key direction     | −.44 .86 .36           | −.40 .84 .38                          | −.62 .72 .20                                             | .20 .95 .25                                                 | .50 .52 −.62                      | −.78 .50 .28                    | 0 .80 .60                                  |
+| Sky ambient       | `#c9d4de` 0.86         | `#8aa6f2` 0.52                        | `#5b76b4` 0.56                                           | `#4d6e98` 0.50                                              | `#8ea2d2` 0.62                    | `#7c98d8` 0.66                  | `#8492bc` 0.66                             |
+| Bounce            | `#8f8a72` 0.60         | `#c2a283` 0.50                        | `#2e3a62` 0.60                                           | `#2a3350` 0.60                                              | `#77627c` 0.50                    | `#8d9ac8` 0.52                  | `#4e5878` 0.55                             |
+| Practicals        | none                   | none                                  | tungsten `#ffc67c`, fire `#ff8236`, television `#84b4ff` | white-green `#e6fbf4`, sign `#ff6f8c`, food stall `#ffb45c` | fire `#ff8f45`, lantern `#ffc878` | paper doors `#ffae58`           | tubes `#e2f8e2`, vending machine `#c4ecff` |
+| Character fill    | none                   | `#ffe9c8` 0.22                        | `#8fa6d8` 0.30                                           | `#a9bede` 0.36                                              | `#c9b2c4` 0.14                    | `#b9bfe6` 0.16                  | `#c4d2ea` 0.20                             |
+| Fog               | none                   | `#e6ecc8` aerial 0.62                 | `#4d6088` 0.42                                           | `#5d7ea4` 0.22                                              | `#f8cdb0` 0.62 plus aerial 0.62   | `#b7a8cf` 0.18 plus aerial 0.30 | `#171c2c` aerial 0.40                      |
+| Bloom (threshold) | 0                      | 0.42 (0.86)                           | 0.55 (0.85)                                              | 0.60 (0.80)                                                 | 0.32 (0.90)                       | 0.42 (0.95)                     | 0.45 (0.90)                                |
+| Grade             | lift 0.078, gain 0.915 | lift 0.02, gain 0.95, saturation 1.20 | gain 1.04                                                | gain 1.03                                                   | gain 1.07, gamma 1.09             | gain 1.00                       | lift 0.02, gain 0.96, saturation 0.86      |
+| Palette           | 80                     | 96                                    | 88                                                       | 92                                                          | 84                                | 80                              | 96                                         |
 
 Treat a preset as a starting point and re-balance it against the art bible targets.
 
@@ -50,8 +50,8 @@ well away from its plane, because a few degrees off the shadow map draws a saw-t
 - Separate each character from its background by at least 18 luma on average along the silhouette. Move the
   character, change the costume value, or add a practical behind it before raising the fill.
 - Backlit scenes: let the open sky reflect in a calm part of the water and place silhouettes against it.
-- Night scenes: keep pixels under luma 45 to a quarter of the frame at most; `measure.py` prints the share, 14%
-  and 24% in the two worked frames. The rest must carry readable shape.
+- Night scenes: keep pixels under luma 45 to 30% of the frame at most; `measure.py` prints the share, 14–24% in
+  the three worked frames without daylight. The rest must carry readable shape.
 - Snow: shade is blue-violet and light is warm. Pure white appears only in lamps.
 
 ## Palette fit
