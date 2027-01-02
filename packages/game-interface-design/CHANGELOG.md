@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0 — 2027-01-02
+
+- New skill `painterly-pixel-3d`: a 3D environment that reads as hand-painted pixel art, from a measured breakdown of the reference to a QA sign-off. Eight production stages (pre-production, blockout, look-dev, assets, lighting, grading and palette, optimization, QA) each end in a gate with numbers and the command that measures them. `measure.py` reads value, saturation, noise, character height and silhouette step from a frame, `fit_palette.py` fits a palette in OKLab that keeps small accents, `check_upscale.py` proves whole-pixel enlargement.
+- It ships a starter: a deferred three.js renderer at 640×360 with up to 24 lights, shadows, fog, mirrored wet ground, bloom, a palette table and outlines on characters only; a library of terrain, plants, props, figures and effects; a finished rain scene and a viewer. A scene is one recipe file, and `references/scene-recipe.md` lists its keys, calls and limits; a name it does not know stops with the list of the ones it does. `shot.mjs` renders any second, angle and layer without a window, `audit.mjs` finds figures that walk through walls, leaves or each other, `page.mjs` photographs the viewer at any screen size and pixel ratio. They drive the Chrome already on the machine; the only package is `three`.
+- The router has a new `PAINTERLY_3D` mode. Sets of boxes with outlines on a plot of their own stay `PIXEL_DIORAMA`; places with terrain, foliage, weather and night light go to the new lane. `game-production` calls it for the look of a 3D game.
+
 ## 0.14.0 — 2026-12-29
 
 - New skill `pixabay-sound-search`: finds a sound effect or music on Pixabay in the Aside browser. It turns a moment into English search words, reads the first page of results, proposes up to five links with length, author and the `AI generated` mark, and downloads only what the user picked. Then it trims the silence, sets the peak and logs the source. Limits on searches and downloads keep it inside the terms of the site, which forbid unauthorised automated collection.

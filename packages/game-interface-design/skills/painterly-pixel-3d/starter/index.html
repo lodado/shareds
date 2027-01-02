@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Scene viewer</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="viewer.css" />
+    <script type="importmap">
+      { "imports": { "three": "./node_modules/three/build/three.module.js" } }
+    </script>
+    <script type="module" src="viewer.js"></script>
+  </head>
+  <body>
+    <main data-state="loading">
+      <h1>Scene viewer</h1>
+      <div class="bar">
+        <fieldset class="layers" disabled>
+          <legend>Layer</legend>
+          <label><input type="radio" name="layer" value="0" autocomplete="off" checked /><span>Final</span></label>
+          <label><input type="radio" name="layer" value="1" autocomplete="off" /><span>Geometry</span></label>
+          <label><input type="radio" name="layer" value="2" autocomplete="off" /><span>Albedo</span></label>
+          <label><input type="radio" name="layer" value="3" autocomplete="off" /><span>Lighting</span></label>
+        </fieldset>
+        <label class="turn">
+          <span>Angle</span>
+          <input type="range" min="-30" max="30" step="1" value="0" autocomplete="off" disabled />
+          <output>0°</output>
+        </label>
+        <button class="play" type="button" disabled>Pause</button>
+      </div>
+      <p class="note" role="status">Loading the scene.</p>
+      <div class="stage"></div>
+    </main>
+  </body>
+</html>

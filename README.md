@@ -58,6 +58,7 @@
 | [`pixel-sprite-animation`](packages/game-interface-design/skills/pixel-sprite-animation/SKILL.md)                       | 기준 프레임과 diff로 도트 애니메이션을 만들고 타이밍·타격감 린트로 검사해요.                     |
 | [`lifelike-cat-motion`](packages/game-interface-design/skills/lifelike-cat-motion/SKILL.md)                             | 실제 고양이 사진·영상을 근거로 고양이 몸짓과 쓰다듬기·장난감 반응을 만들고 행동 기록을 검사해요. |
 | [`pixel-art-diorama`](packages/game-interface-design/skills/pixel-art-diorama/SKILL.md)                                 | three.js 장면을 도트 그림처럼 보이는 디오라마로 그려요.                                          |
+| [`painterly-pixel-3d`](packages/game-interface-design/skills/painterly-pixel-3d/SKILL.md)                               | 지형·수풀·날씨·조명이 있는 3D 배경을 레퍼런스 수치에 맞춰 손그림 같은 도트로 만들어요.           |
 | [`sprite-stacking`](packages/game-interface-design/skills/sprite-stacking/SKILL.md)                                     | 돌아가는 도트 물체를 층으로 쌓거나 방향별 그림으로 구워요.                                       |
 | [`voxel-character`](packages/game-interface-design/skills/voxel-character/SKILL.md)                                     | 얼굴과 옷을 갈아 끼우는 3D 픽셀 캐릭터를 만들어요.                                               |
 | [`game-production`](packages/game-interface-design/skills/game-production/SKILL.md)                                     | 돌아가는 게임의 기능·그림·소리·밸런스 변경을 실제 화면 플로우로 먼저 보여 주고 승인 뒤 만들어요. |

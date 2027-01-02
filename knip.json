@@ -16,6 +16,10 @@
     "packages/*": {
       "entry": ["**/scripts/*.{js,mjs,ts}", "**/evals/*.{js,mjs}", "**/*.test.{js,mjs}"]
     },
+    "packages/game-interface-design/skills/painterly-pixel-3d/starter": {
+      "entry": ["viewer.js", "engine/*.js", "scenes/*.js", "scripts/*.mjs"],
+      "paths": { "/engine/*": ["./engine/*"] }
+    },
     "packages/lint-guard": {
       "entry": ["hooks/register.js", "**/*.test.{js,mjs,ts}"]
     },

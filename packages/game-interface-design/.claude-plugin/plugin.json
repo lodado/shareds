@@ -1,7 +1,7 @@
 {
   "name": "game-interface-design",
-  "version": "0.14.0",
-  "description": "Mobile-web game planning, player flows, HUDs, game feel, optional Figma UI, FSD/ECS Three.js greybox prototypes, lint-gated pixel sprite animation, lifelike cat behavior with a trace check, and three.js pixel-art dioramas with a draw-call budget, rotatable sprite-stacked pixel objects with baked direction sheets, rigged voxel characters with painted heads and swappable parts, and a production loop for games that already run: plan, flow draft of real screens, sound, music and canvas, and a Pixabay sound search in the Aside browser.",
+  "version": "0.15.0",
+  "description": "Mobile-web game planning, player flows, HUDs, game feel, optional Figma UI, FSD/ECS Three.js greybox prototypes, lint-gated pixel sprite animation, lifelike cat behavior with a trace check, and three.js pixel-art dioramas with a draw-call budget, painterly pixel-art 3D environments with a renderer and measured checks, rotatable sprite-stacked pixel objects with baked direction sheets, rigged voxel characters with painted heads and swappable parts, and a production loop for games that already run: plan, flow draft of real screens, sound, music and canvas, and a Pixabay sound search in the Aside browser.",
   "author": {
     "name": "lodado",
     "url": "https://github.com/lodado"
@@ -23,6 +23,7 @@
     "sprite-animation",
     "character-behavior",
     "cat-animation",
-    "pixel-art-diorama"
+    "pixel-art-diorama",
+    "painterly-pixel-art"
   ]
 }

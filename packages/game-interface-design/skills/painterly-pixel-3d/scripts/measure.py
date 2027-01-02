@@ -1,0 +1,107 @@
+"""Measure a frame against the visual targets in the art bible.
+
+python measure.py frame.png [--ref reference.png] [--ids ids.png] [--width 640]
+
+--ids is a capture of the same frame where every character has its own flat grey or colour on black.
+Requires Pillow and NumPy.
+"""
+import argparse
+
+import numpy as np
+from PIL import Image
+
+LUMA = np.array([0.299, 0.587, 0.114])
+ORPHAN = 48  # RGB sum: a pixel this far from all eight neighbours is noise
+
+
+def load(path, width):
+    image = Image.open(path).convert("RGB")
+    if image.width != width:
+        image = image.resize((width, round(image.height * width / image.width)), Image.LANCZOS)
+    return np.asarray(image).astype(float)
+
+
+def saturation(rgb):
+    high = rgb.max(2)
+    return np.where(high > 0, (high - rgb.min(2)) / np.maximum(high, 1e-6), 0)
+
+
+def orphans(rgb):
+    centre = rgb[1:-1, 1:-1]
+    height, width = rgb.shape[:2]
+    lone = np.ones(centre.shape[:2], bool)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy or dx:
+                other = rgb[1 + dy : height - 1 + dy, 1 + dx : width - 1 + dx]
+                lone &= np.abs(centre - other).sum(2) > ORPHAN
+    return lone.mean() * 100
+
+
+def frame_stats(rgb):
+    luma = rgb @ LUMA
+    return {
+        "luma p5/p25/p50/p75/p95": np.percentile(luma, [5, 25, 50, 75, 95]).round().astype(int).tolist(),
+        "saturation p5/p50/p95": np.percentile(saturation(rgb), [5, 50, 95]).round(2).tolist(),
+        "local contrast": round(float(np.abs(np.diff(rgb, axis=1)).sum(2).mean()), 1),
+        "orphan pixels %": round(float(orphans(rgb)), 2),
+        "colours": len(np.unique(rgb.reshape(-1, 3), axis=0)),
+    }
+
+
+def silhouette_step(luma, mask, others):
+    """Mean luma difference between a border pixel and the background two pixels outside the silhouette."""
+    steps = []
+    for axis in (0, 1):
+        for side in (1, -1):
+            edge = mask & ~np.roll(mask, -side, axis) & ~np.roll(others, -3 * side, axis)
+            steps.append(np.abs(luma - np.roll(luma, -3 * side, axis))[edge])
+    joined = np.concatenate(steps)
+    return float(joined.mean()) if joined.size else float("nan")
+
+
+def figures(rgb, ids, smallest=120):
+    """One row per character, left to right: centre, height, silhouette step, whether the frame cuts it."""
+    luma = rgb @ LUMA
+    keys = ids[..., 0] * 65536 + ids[..., 1] * 256 + ids[..., 2]
+    everyone = keys > 0
+    rows = []
+    for key in np.unique(keys[everyone]):
+        mask = keys == key
+        if mask.sum() < smallest:
+            continue
+        ys, xs = np.where(mask)
+        cut = ys.min() == 0 or xs.min() == 0 or ys.max() == luma.shape[0] - 1 or xs.max() == luma.shape[1] - 1
+        centre = (int(xs.mean()), int(ys.mean()))
+        rows.append((centre, int(np.ptp(ys) + 1), round(silhouette_step(luma, mask, everyone), 1), bool(cut)))
+    return sorted(rows)
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    args.add_argument("frame")
+    args.add_argument("--ref")
+    args.add_argument("--ids")
+    args.add_argument("--width", type=int, default=640)
+    args = args.parse_args()
+
+    rgb = load(args.frame, args.width)
+    table = {"frame": frame_stats(rgb)}
+    if args.ref:
+        table["reference"] = frame_stats(load(args.ref, args.width))
+    for name in table["frame"]:
+        print(f"{name:26}", "  ".join(f"{who}: {row[name]}" for who, row in table.items()))
+    if args.ids:
+        ids = np.asarray(Image.open(args.ids).convert("RGB")).astype(int)
+        if ids.shape[:2] != rgb.shape[:2]:
+            raise SystemExit("the id capture and the frame must have the same size")
+        rows = figures(rgb, ids)
+        for (x, y), height, step, cut in rows:
+            print(f"character at {x:3},{y:3}       {height} px visible, silhouette step {step}{', cut by frame' if cut else ''}")
+        if rows:
+            steps = [row[2] for row in rows]
+            print(f"silhouette step            median: {np.median(steps):.1f}  lowest: {min(steps)}")
+
+
+if __name__ == "__main__":
+    main()

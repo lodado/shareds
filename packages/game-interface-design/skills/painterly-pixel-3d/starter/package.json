@@ -1,0 +1,20 @@
+{
+  "name": "painterly-pixel-3d-starter",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Low-resolution painterly 3D scenes: renderer, one worked scene, viewer and checks.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "audit": "node scripts/audit.mjs",
+    "shot": "node scripts/shot.mjs",
+    "page": "node scripts/page.mjs"
+  },
+  "dependencies": {
+    "three": "0.186.0"
+  }
+}

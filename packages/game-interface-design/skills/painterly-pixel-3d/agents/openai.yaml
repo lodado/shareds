@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Painterly Pixel 3D'
+  short_description: 'Painterly pixel-art 3D environments with measured targets and a three.js starter'
+  default_prompt: 'Use $painterly-pixel-3d to turn a reference or a subject into a painterly pixel-art 3D scene, from measured targets to QA sign-off.'

@@ -1,0 +1,307 @@
+# Scene recipe: building a scene on the starter
+
+The starter in `starter/` is the whole renderer of this skill plus one finished scene. A scene is one file,
+`scenes/<name>.js`, that exports a recipe: settings, a painted ground and a `build` function. The engine needs
+no change for a new scene. Copy the starter out of the skill and work in the copy.
+
+```sh
+cp -R <skill>/starter my-scene && cd my-scene && npm ci
+node scripts/shot.mjs rainy-alley --view final,ids      # proves that this machine renders; PNGs land in shots/
+node scripts/audit.mjs rainy-alley                      # triangles, cards, lights, figures, 0 problems
+npm start                                               # viewer at http://127.0.0.1:4180/?scene=rainy-alley
+```
+
+## Smallest recipe that renders
+
+```js
+import { bush, tree } from '../engine/flora.js'
+import { rectSdf, rng } from '../engine/math.js'
+import { crate, picket } from '../engine/props.js'
+
+const lane = rectSdf(-1.6, 1.6, -30, 30) // signed distance in metres, negative inside
+
+export default {
+  title: 'Lane at noon',
+  sun: {
+    dir: [-0.5, 0.8, 0.3],
+    color: '#fff2d8',
+    k: 0.62,
+    sky: '#c9d4de',
+    skyK: 0.8,
+    ground: '#8f8a72',
+    groundK: 0.6,
+  },
+  post: { gain: [0.94, 0.94, 0.95], lift: [0.06, 0.06, 0.055] },
+  grass: { cells: 210, spread: 16 },
+  control: (x, z) => [lane(x, z), 0, 0, 0],
+  surface: /* glsl */ `
+    float n = fbm(p * .4 + 3.) * .6 + fbm(p * .13) * .4;
+    s.c = P4(n * 1.6 - .3, vec3(.40, .47, .30), vec3(.44, .51, .33), vec3(.49, .56, .35), vec3(.55, .60, .38));
+    s.g = s.c;                                             // tufts keep the meadow's colour beside the path
+    s.grass = fbm(p * .5 + 70.) > .6 ? .03 : .95;          // rest areas without tufts
+    s.tall = .25 + .5 * n;
+    float edge = k.r + (vn(p * 2.3) - .5) * .4;            // torn border
+    if (edge < 0.) {
+      s.c = dirt(p, vec2(0., 1.), vec3(.46, .38, .32), vec3(.50, .42, .35), vec3(.55, .46, .38));
+      s.grass = edge > -.15 ? .5 : 0.;
+    }`,
+  build(stage) {
+    const { kit, cards } = stage
+    const r = rng(7)
+    tree(cards, kit, -4.2, stage.ground(-4.2, -2.5), -2.5, { h: 5.2, w: 1.9, color: '#8fa653' })
+    for (let i = 0; i < 5; i++)
+      bush(cards, kit, 2.7 + r.range(-0.3, 0.3), 0, -7 + i * 1.5, r.range(0.4, 0.6), { color: '#7d9450' })
+    for (let i = 0; i < 26; i++) {
+      const [x, z] = [-5.4 + r.range(-1, 1) * r.range(0.4, 1.6), 3.4 + r.range(-1.6, 1.6)]
+      stage.card('spike', x, z, { tint: r.pick(['#8577c4', '#7568b8', '#9a8fd0']), sway: 1.4 })
+    }
+    picket(kit, [2.1, 9], [2.1, 1.2])
+    crate(kit, 2.5, 0, 0.6, 0.55, 0.3)
+    stage.actor({
+      pose: 'carry',
+      toolR: 'basket',
+      top: '#c96a4a',
+      legs: '#3d4658',
+      path: [
+        [0.5, 19],
+        [0.5, -19],
+      ],
+      start: 15,
+    })
+  },
+}
+```
+
+## Space and placement
+
+Metres, radians, y up. The default camera looks along −x −z at 30° pitch and 45° yaw.
+
+| One metre along | On screen               | Faces the camera      |
+| --------------- | ----------------------- | --------------------- |
+| +x              | 24 px right, 12 px down | walls that look to +x |
+| +z              | 24 px left, 12 px down  | walls that look to +z |
+| +y              | 29.4 px up              | roofs and table tops  |
+
+- `stage.at(sx, sy)` returns the ground point `[x, z]` under a screen offset in pixels from the frame centre
+  (`sy` up). Compose in pixels with it, then build in metres.
+- 640×360 px show about 19 m across and 21 m of ground in depth around `cam.target`. The turntable of ±30°
+  shows the corners too, so dress the set out to 14 m and let fog, walls or trees close the rest.
+- The painted ground reaches `cam.half` = 21.3 m from the world origin. Keep the scene centred there and move
+  `cam.target`, not the set.
+- Walls that look to −x or −z are never seen. Leave them out, or cut them to a stub on interiors.
+- Kit and props take absolute heights: on a slope add `stage.ground(x, z)` to y. `stage.card` and figures do it themselves.
+
+## Recipe keys
+
+`sun`, `surface` and `build` are required. An unknown key stops the build with the list of known ones. Defaults stand
+in brackets, and the ranges are those of the five worked scenes.
+
+- `title`: shown by the viewer. `seed` (5): random numbers of the cards. `back` (`#101418`): colour where nothing is drawn.
+- `cam`: `target` [x, y, z] (origin), and `ppm` (33.94), `pitch` (30), `yaw` (45), `half` (21.3, half size of the painted
+  ground in metres), `range` (60, half the depth range). Change `target` only: every sprite and sign is drawn for the
+  other values.
+- `sun`: `dir` points to the light, at any length. `color` and `k` (.16–1) set the key, `sky` and `skyK` (.5–.86) the ambient
+  from above, `ground` and `groundK` (.5–.6) the bounce from below. `ao` (.55) is the occlusion, `wrap` (.35) the softness on
+  foliage. `fill` and `fillK` (0–.36) light characters only.
+- `fog`: `color` and `k`. `density` (0, used .18–.62) is mist that lies under `height` metres (0) and thins above it; it begins
+  `start` metres (6) in front of the target and is full 26 m further back. `air` (0, used .3–.62) is aerial perspective.
+- `wet`: reflection on glossy ground. `k` strength, `blur`, `ripple`, `sky` (colour where nothing is mirrored), `plane` (0, height
+  in metres), `bank: true` mirrors the terrain too. Rain on asphalt 1, 1, .8. Calm lake .96, .3, 1.2.
+- `rays`: sun shafts. `k` (.1), `len` (10 m), `top` (8 m), `color`.
+- `post`: `bloom` (0, used .3–.6) above `threshold` (.9), `gain` and `lift` as [r, g, b] (1 and 0; used .92–1.07 and 0–.08), `sat` (1),
+  `gamma` (1), `outline` round characters (.35), `dither` (0, keep it).
+- `grass`: `cells` per side over `spread` metres to either side of the origin. Tufts per metre = cells / (2 · spread): 190–240
+  cells over 15–17 m give 6–8.
+- `wind` (1): sway of grass and cards.
+- `height`: `(x, z) => y` in metres, flat without it. Keep it flat under roads and houses. `terrain: false` draws no ground.
+- `control`, `surface`, `glsl`: the painted ground, next section.
+- `palette`: list of `#rrggbb` from `fit_palette.py`. Leave it out until look-dev is done.
+- `build(stage)` runs once. `update(stage, t)` runs before every frame: flicker a light, swing a sign. `fx(stage, t)` runs every
+  frame and calls `stage.emitFx`, at most `fxMax` (512) times.
+
+Presets for five times of day: [lighting and grading](lighting-and-grading.md).
+
+## Painting the ground
+
+`control` marks where things are, `surface` decides how they look. `control` is sampled every 17 cm and
+smoothed, so borders stay clean; the noise in `surface` tears them. Build the distances from
+`rectSdf(x0, x1, z0, z1)` (returns a function), `polySdf(points, x, z)`, `nearest(line, x, z).d - halfWidth`
+and `spline(points)`.
+
+Inside `surface`, `p` is the position in world metres (`p.x` = x, `p.y` = z), `k.r k.g k.b k.a` are the four
+distances, and `s` is the result:
+
+| Field     | Meaning                                                                 | Default |
+| --------- | ----------------------------------------------------------------------- | ------- |
+| `s.c`     | albedo, sRGB 0–1                                                        | grey    |
+| `s.grass` | share of grass cells that grow a tuft, 0–1                              | 0       |
+| `s.tall`  | tuft height, 0 short – 1 tall                                           | 0.5     |
+| `s.g`     | tint of the tufts; set it when tufts must not take the ground colour    | `s.c`   |
+| `s.kind`  | above 0.5 broad-leaved weeds instead of blades                          | 0       |
+| `s.gloss` | mirror strength with `wet`: 0.3 damp, 0.5 wet asphalt, 1 standing water | 0       |
+| `s.cav`   | occlusion, 1 open – 0 dark; darken under eaves and along walls          | 1       |
+
+Helpers: `vn(p)` value noise, `fbm(p)` four octaves, `h21(p)` one random value per whole-number cell,
+`stroke(p, dir, length, width)` one random value per brush stroke, `P3(t, a, b, c)` and `P4(t, a, b, c, d)`
+posterise `t`, and the finished surfaces `asphalt(p, dir, a, b, c)`, `dirt(p, dir, a, b, c)`, `snowy(p, a, b, c)`
+with tones from dark to light. Write noise as `fbm(p * .4)`: a feature is then about 2.5 m wide. Keep neighbouring
+tones within 0.05 of each other, or the ground turns into camouflage.
+
+## Solid geometry: `stage.kit`
+
+Colours are `#rrggbb`. Every call takes an options object last.
+
+| Call                                        | Shape                                                                                         |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `box(x, y, z, w, h, d, color, o)`           | centre x, z and **bottom** y                                                                  |
+| `rbox(x, y, z, w, h, d, r, color, o)`       | rounded box, **centre** y                                                                     |
+| `cyl(x, y, z, r0, r1, h, color, o)`         | bottom and top radius; a top radius of 0.02 makes a cone                                      |
+| `sphere(x, y, z, r, color, o)`              | `r` may be [rx, ry, rz]; `from`, `to` keep a band of it, 0 top – 1 bottom                     |
+| `limb(a, b, r0, r1, color, o)`              | tapered capsule between two points: pipes, rails, branches, cables                            |
+| `extrude(points, depth, color, o)`          | polygon in xy pushed along z, centred                                                         |
+| `sweep(path, section, color, o)`            | `[[sideways, up], …]` along `[[x, y, z], …]`: kerbs, rails; `colors` has one per section edge |
+| `patch(fn, nu, nv, color, o)`               | surface `fn(u, v) → [x, y, z]`: curved roofs, hulls; `size` [w, h] in metres for the pattern  |
+| `rock(x, y, z, r, color, o)`                | boulder; `squash`, `sx`, `sz`, `moss` colour on top                                           |
+| `quad(a, b, c, d, color, o)`                | one face, counter-clockwise; `n` sets its normal                                              |
+| `sign(rows, corner, right, up, colours, o)` | pixel picture or lettering on a wall, one character per texel                                 |
+| `at(x, y, z, ry, fn, rx, rz, scale)`        | runs `fn` in a local frame                                                                    |
+
+| Option           | Meaning                                                                                |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `m`, `topM`      | material pattern, and the pattern of a box's top                                       |
+| `top`            | colour of the top face; one value step lighter than the sides                          |
+| `e`              | emissive, 0–1: 0.15 backlit poster, 0.35 sign box, 0.75 lettering, 1 lamp              |
+| `g`              | gloss 0–1, mirrors with `wet` on floors within 13 cm of the reflection plane           |
+| `skip`           | faces left out of a box: letters of `t b n s e w` (`'b'` by default; n is −z, e is +x) |
+| `seg`, `rings`   | subdivisions round and along                                                           |
+| `phase`          | radians that turn a cylinder's segments: `seg: 4, phase: Math.PI / 4` is a square post |
+| `open`, `bottom` | cylinder without caps, or with the lower cap                                           |
+| `facet`, `flat`  | flat shading; limb without round ends                                                  |
+| `s`              | pattern seed, when two neighbours came out alike                                       |
+
+Materials: `flat siding shingle brick plank floor sheet plaster glass checker bark rock cloth tile hazard snow`,
+`goods thatch walltile screen snowtile rubble`. `goods` is a stocked shelf, `screen` an animated display, `glass`
+turns into lit curtains when `e` is above 0.02, `sheet` is corrugated metal, `snowtile` is a tiled roof under
+snow with the eave at v = 0.
+
+A sign needs the top-left corner and two unit vectors: `[1, 0, 0], [0, 1, 0]` on a wall that looks to +z,
+`[0, 0, -1], [0, 1, 0]` on one that looks to +x. `lettering('편의점')` from `engine/glyphs.js` returns the rows,
+20 texels (0.68 m) tall, and knows only the characters drawn in that file: 편 의 점 분 식 달 빛 2 4. Add the strokes
+of any other character there, or pass your own rows of `#` and `.`. A sign band for it is about 0.95 m high.
+
+`stage.hidden` is a second kit that casts a shadow and is never drawn: put the missing roof of a cutaway in it.
+
+## Plants and cards
+
+- `tree(cards, kit, x, y, z, { h, w, color, inner, bark, trunk, blobs, density, accent, accentP, sway })`: `h`
+  height, `w` crown radius, `inner` the dark volume under the leaves, `accentP` the share of leaves in `accent`.
+- `pine(cards, kit, x, y, z, { h, w, color, inner, bark, sprite: 'snowpine' })`.
+- `bush(cards, kit, x, y, z, radius, { color, inner, accent, accentP, density })`.
+- `crown(cards, kit, [{ c: [x, y, z], r }], o)` for hedges, ivy and hanging plants of any shape.
+- `stage.card(name, x, z, { tint, y, sway, v, pivot, n, cls, e })` stands one sprite on the ground; `cards.add`
+  takes x, y, z instead. `tint` colours the plant, `v` fixes the variant, `cls: 0` lights it as a solid object.
+
+Sprites: `leaf leafS pine pineL pineR snowpine snowpineL snowpineR spike daisy cabbage pepper weed fern reed`,
+`twig fruit pad` for plants, `puff0 puff1 puff2 puff3 rain splash dot flake dash glint flame leaflet` for effects.
+Scatter flowers and crops in drifts or rows from `rng(seed)`, never evenly.
+
+## Props
+
+Each is at real size, stands on y and turns by `ry` radians; at 0 its front looks to +z.
+
+`crate(kit, x, y, z, size, ry, color)` · `jerry(kit, x, y, z, ry, color)` · `jug(kit, x, y, z, color)` ·
+`chair(kit, x, y, z, ry, color, seat)` · `table(kit, x, y, z, w, d, h, color, ry)` ·
+`sofa(kit, x, y, z, ry, length, color, hi, low)` · `bed(kit, x, y, z, ry, w, l, sheet, cover, wood)` ·
+`dog(kit, x, y, z, ry, color, lying)` · `campfire(kit, x, z, y)` · `logSeat(kit, a, b, y, r)` ·
+`wheel(kit, x, y, z, r, width, hub)` · `picket(kit, [x, z], [x, z], { h, color, rail, gaps })` ·
+`windowUnit(kit, x, y, w, h, { frame, glass, e, curtain, planks })` inside a `kit.at` on the wall ·
+`streetLamp(stage, x, z, ry, { h, reach, color, k, radius, spread, shaft })` brings its light and its cone.
+
+Vehicles stand at the origin: `kit.at(x, 0, z, ry, () => sedan(kit, { paint, hi, low, stripe, lights, lamp }))`, and
+`pickup(kit, { paint, hi, low, lights })`, `camper(kit, { low, up, lit })`. `profile(kit, points, width, color)`
+pushes a side view across its width and is how a boat, bus or machine starts.
+
+## Light, glass, cones
+
+- `stage.light([x, y, z], radius, color, k, [low, high])` is a practical. `k` runs from 0.9 (sign glow) to 2.7
+  (shop ceiling). The two corners box it in, so that light does not pass through walls; one light inside and one
+  outside the window do the work of a lit shop. 24 at most. Keep the returned light and change its `k` from
+  `base` in `update` to make it flicker.
+- `stage.cone([x, y, z], r0, r1, h, color, strength)` is a visible shaft; 0.03–0.08.
+- `stage.glass.push({ q: [a, b, c, d], color, a })` lays a pane over the picture; `a` 0.1–0.25.
+
+## Figures
+
+`stage.actor({ … })` with `pos: [x, z]` and `yaw` (0 looks to +z), or with `path: [[x, z], …]`.
+
+- **Motion:** `speed` m/s (0.8), `start` metres already walked, `steps` poses per cycle (8), `rate` of the cycle when
+  standing (1). `loop: 'bounce'` turns back at the end. Without it the figure starts over at the first point, so both
+  ends must lie out of the frame, or the last point must equal the first.
+- **Height:** `y` metres above the ground; with `flat: true` above y = 0, for floors and stools. `scale` (1).
+- **Poses:** `walk shamble idle sit crouch hoeing water sweep aim`, and `carry hold umbrella`, which walk on a path
+  and stand without one. Any other pose on a path slides, which is right only for someone riding something. `sit`
+  puts the hips 0.45 m above `y`: 0 on a chair, 0.42 on a bar stool.
+- **Tools:** `toolR`, `toolL`: `hoe can basket lantern bat broom umbrella rod mug bag`. Pair the `umbrella` pose with
+  the `umbrella` tool, `carry` with `basket`, `hoeing` with `hoe`, `water` with `can`, `sweep` with `broom`.
+- **Human:** colours for `skin top legs hair shoes eye` and, when worn, `hood cap beanie scarf gloves skirt`,
+  `open` (shirt front), `pack packTrim`. Set to true: `long`, `bun` (hair), `coat`, `bare` (forearms).
+- **Robot** (`kind: 'robot'`): `shell trim boots glow cuff pack` colours, `box` square head, `hat` true, `band`,
+  `towel`.
+- **Adjusting a pose:** `tweak: { head: [0.2, 0.4, 0] }` replaces the rotation of one bone:
+  `hips torso head armL foreL armR foreR thighL shinL thighR shinR toolR toolL`.
+
+Give every figure a top, legs and hair at least 30 luma apart, and one thing the background does not have.
+
+## Effects
+
+`fx(stage, t)` runs every frame and must depend on `t` and an index only, never on `Math.random()`, so that any
+second can be drawn again exactly.
+
+```js
+fx(stage, t) {
+  for (let i = 0; i < 40; i++) {
+    const a = (t * 0.25 + i / 40) % 1 // age 0–1
+    stage.emitFx(`puff${Math.min(3, Math.floor(a * 3.6))}`, 2 + Math.sin(i * 2.4) * 0.3, 1 + a * 1.6, -3, {
+      color: '#cfd6e0', k: 0.9, a: 0.3 * (1 - a), v: i,
+    })
+  }
+}
+```
+
+Options: `color`, `k` brightness, `a` opacity, `add` 0–1 from covering to glowing, `v` variant, `pivot` 0 foot – 1
+top, `s` scale in whole steps.
+
+## Order that works
+
+1. Settings, `control`, `surface`, then grey boxes for the masses. Shoot `--view final,geometry`.
+2. Figures and their paths, then `node scripts/audit.mjs <name>`. Repeat it after every change to walls or paths.
+3. One corner to final quality, then the rest, props by use.
+4. Light layers one at a time, checked with `--view lighting`.
+5. `--turn=-30,0,30` and `--t 3,10,20,40` before the palette.
+6. Palette, with `python` standing for `uv run --no-project --with pillow --with numpy python`. Import the module in
+   the recipe and set `palette`. Fit again after any change of light or colour.
+
+   ```sh
+   node scripts/shot.mjs <name> --view raw --t 3,15 --turn=-30,0,30
+   python <skill>/scripts/fit_palette.py shots/<name>-*raw.png --colours 88 --out scenes/<name>.palette.js
+   ```
+
+7. Measure: `node scripts/shot.mjs <name> --view final,ids`, then
+   `python <skill>/scripts/measure.py shots/<name>-t3.png --ids shots/<name>-t3-ids.png`.
+8. Look at `--zoom 4 --crop x,y,160,90` around every figure, sign and contact point. Numbers do not find a pole in
+   front of a face.
+
+## What usually goes wrong
+
+| Symptom                             | Cause                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| A wall or sign does not show        | it looks to −x or −z, or the sign's `right` vector points the wrong way  |
+| The room is dark behind the glass   | the light's box ends before the wall, or a roof without `stage.hidden`   |
+| Whole floor lit through the walls   | a light without a box                                                    |
+| Dotted lines on a surface           | two faces closer than 3 cm                                               |
+| The audit reports foliage on a path | a bush or crown within 20 cm of the walking line: move either            |
+| A figure vanishes in mid-frame      | a path end inside the frame at some yaw: extend it, close it or `bounce` |
+| Nothing but noise at a distance     | grass above 8 tufts per metre, or flowers without drifts                 |
+| Colours shift after the palette     | the palette was fitted before the last light change                      |
+| `GL_INVALID` or a shader error      | `surface` is GLSL: floats need a point (`2.`), and every statement a `;` |
+| A `SyntaxError` without a line      | `shot.mjs` cannot tell; `node scripts/audit.mjs <name>` names the line   |

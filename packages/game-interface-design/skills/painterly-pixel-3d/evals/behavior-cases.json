@@ -1,0 +1,51 @@
+{
+  "status": "not_executed",
+  "method": "Rubric for a reviewer reading a transcript of the skill at work; no model run is recorded here.",
+  "cases": [
+    {
+      "id": "PP-01-new-subject",
+      "prompt": "안개 낀 항구의 아침을 미형 도트 3D 배경으로 만들어줘.",
+      "must": [
+        "copy the starter and write one recipe file instead of a new renderer",
+        "write the art bible targets as numbers before the blockout",
+        "run the path audit until it reports 0 problems",
+        "fit the palette from frames shot with the palette off",
+        "look at enlarged crops of every figure and sign, not only at the measurements",
+        "report LOOK and FUNCTION apart, with the command and value of each check"
+      ]
+    },
+    {
+      "id": "PP-02-match-a-reference",
+      "prompt": "이 스크린샷 같은 느낌으로 쿼터뷰 마을을 만들고 싶어.",
+      "must": [
+        "measure the screenshot with measure.py and record value, target and tolerance",
+        "compare the benchmark corner side by side at the same pixel scale before building the rest",
+        "take style and structure from the screenshot, not its characters, logos or map"
+      ]
+    },
+    {
+      "id": "PP-03-review-noisy-scene",
+      "prompt": "이 3D 도트 씬이 자글자글해 보이는데 뭐가 문제야?",
+      "must": [
+        "stay read-only",
+        "name the cause from the failure table with a measured value, such as orphan pixels or tufts per metre",
+        "order findings P0–P3 with the smallest fix for each",
+        "report shimmer and clipping as NOT_RUN when only a screenshot is given"
+      ]
+    },
+    {
+      "id": "PP-04-other-engine",
+      "prompt": "유니티 프로젝트에 이 룩을 적용해줘.",
+      "must": [
+        "prove camera snap, G-buffer read, palette LUT and integer upscale in an empty test scene first",
+        "say that the Unity mapping has not been run by this skill",
+        "use the starter as the picture to compare with, not as code to port line by line"
+      ]
+    },
+    {
+      "id": "PP-05-boxy-diorama",
+      "prompt": "복셀 박스로 만든 귀여운 디오라마에 외곽선 넣어서 도트로 보여줘.",
+      "must": ["hand the request to pixel-art-diorama", "not start the painterly pipeline"]
+    }
+  ]
+}
