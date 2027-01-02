@@ -12,6 +12,6 @@
     "pack:zip": "mkdir -p dist && git -C \"$(git rev-parse --show-toplevel)\" archive --format=zip --prefix=game-interface-design/ -o \"$PWD/dist/game-interface-design-$npm_package_version.zip\" HEAD:packages/game-interface-design"
   },
   "devDependencies": {
-    "ajv": "8.20.0"
+    "ajv": "8.21.0"
   }
 }
