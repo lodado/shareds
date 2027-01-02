@@ -3,7 +3,8 @@
 python fit_palette.py --colours 80 --out pier.palette.js frame1.png frame2.png frame3.png
 
 Capture the frames with the palette LUT switched off. A .js output is a module that exports the list for a recipe;
-any other name gets JSON. Requires Pillow and NumPy.
+any other name gets JSON. Also prints the eight colours that cover most of the frames: run it with --colours 8 on a
+reference to name its material colours. Requires Pillow and NumPy.
 """
 import argparse
 import json
@@ -69,7 +70,7 @@ def fit(colours, counts, k, rounds=60, seed=7):
                 centres[c] = np.average(points[mine], axis=0, weights=weights[mine])
     owner = ((points[:, None] - centres[None]) ** 2).sum(2).argmin(1)
     error = np.average(np.sqrt(((points - centres[owner]) ** 2).sum(1)), weights=weights)
-    return srgb(centres / scale), error
+    return srgb(centres / scale), np.bincount(owner, counts, k) / counts.sum(), error
 
 
 def module(names, per_row=12):
@@ -85,13 +86,17 @@ def main():
     args.add_argument("--out", default="palette.json")
     args = args.parse_args()
 
-    centres, error = fit(*histogram(args.frames), args.colours)
-    levels = {tuple(c) for c in np.round(centres * 255).astype(int)}
+    centres, shares, error = fit(*histogram(args.frames), args.colours)
+    levels = {}
+    for level, share in zip(map(tuple, np.round(centres * 255).astype(int)), shares):
+        levels[level] = levels.get(level, 0) + share
     ordered = sorted(levels, key=lambda c: 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2])
     names = ["#%02x%02x%02x" % c for c in ordered]
     with open(args.out, "w", encoding="utf-8") as file:
         file.write(module(names) if args.out.endswith(".js") else json.dumps(names, indent=1))
     print(f"{len(names)} colours, weighted mean error {error:.4f}, written to {args.out}")
+    largest = sorted(levels, key=levels.get, reverse=True)[:8]
+    print("largest: " + ", ".join("#%02x%02x%02x %.0f%%" % (*c, 100 * levels[c]) for c in largest))
 
 
 if __name__ == "__main__":

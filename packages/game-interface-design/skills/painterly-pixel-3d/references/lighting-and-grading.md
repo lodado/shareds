@@ -51,7 +51,8 @@ Treat a preset as a starting point and re-balance it against the art bible targe
 
 ## Palette fit
 
-1. Turn the LUT off and capture three approved frames: front view, +30° and −30° yaw, at different times.
+1. Turn the LUT off and capture approved frames at three yaws (−30°, 0°, +30°) and two times. In the starter:
+   `node scripts/shot.mjs <name> --view raw --t 3,15 --turn=-30,0,30`. `scripts/fit_palette.py` does steps 2 and 3.
 2. Quantise to 6 bits per channel, count, and raise counts to the power 0.45 so accents survive.
 3. Run k-means in OKLab with the a and b axes multiplied by 2.3. Seed by distance so rare hues get a cluster.
 4. Build the LUT with the same weighting (squared: 5.3) and nearest lookup.

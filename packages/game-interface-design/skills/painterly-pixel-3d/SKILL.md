@@ -22,7 +22,7 @@ there is no subject.
 
 | Field          | Meaning                                                                    | Default                                                     |
 | -------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `REFERENCES`   | 1–5 stills or clips of the target look; one is the calibration frame       | none: use the default targets                               |
+| `REFERENCES`   | 1–5 stills or clips of the target look; one is the calibration frame       | none: the art bible's worked frame with the closest light   |
 | `SUBJECT`      | place, time of day, weather, and the action the viewer should notice first | required                                                    |
 | `RUNTIME`      | engine and the slowest target device                                       | the project's engine; three.js for a web page               |
 | `DELIVERY`     | `realtime` scene, `baked` layers, or `stills`                              | `realtime`                                                  |
@@ -46,6 +46,7 @@ starter as the picture to compare with.
 | Command in the starter                           | Answers                                                                 |
 | ------------------------------------------------ | ----------------------------------------------------------------------- |
 | `node scripts/shot.mjs <scene> --view final,ids` | What does it look like? Any second, yaw, render layer, zoom; frame time |
+| `node scripts/catalogue.mjs`                     | How do the materials, sprites, props, poses and tools look?             |
 | `node scripts/audit.mjs <scene>`                 | Who walks through a wall, a bush or another figure, or pops into view?  |
 | `node scripts/page.mjs <scene> --ratio 2`        | What does a visitor see? Prints the arguments for the upscale check     |
 
@@ -72,8 +73,8 @@ characters against the baked depth layer, and keep lights dynamic by shading alb
    light. Note what each one is for. Take style and structure from references, never a copyrighted character,
    logo or map.
 2. Break the calibration frame down with `scripts/measure.py`: luma percentiles, saturation percentiles, local
-   contrast, orphan pixels, colour count, character height, silhouette step. Estimate the camera from a
-   circular object or a square tile.
+   contrast, calm blocks, orphan pixels, colour count, character height, silhouette step. Estimate the camera
+   from a circular object or a square tile.
 3. Write the art bible: one-sentence concept, focal hierarchy (first, second, third read), value structure,
    colour script per time of day, shape language, material list, scale chart, and the measured targets.
 4. Write one to three risks as `step → wrong result → why likely`, and how each will be checked.
@@ -111,7 +112,7 @@ prop cluster and one character) before producing anything else.
    and do not hide it under an outline.
 
 **Gate:** luma p5–p95 within ±12 of the targets, median saturation within ±0.05, mean horizontal contrast at
-most 1.3× the reference, orphan pixels ≤ 1%.
+most 1.3× the reference, orphan pixels ≤ 1%, calm blocks ≥ 25% of the frame.
 
 ## Stage 4 — Asset production
 
@@ -134,8 +135,9 @@ or a cause. Recipes and budgets: [asset production](references/asset-production.
 
 1. Light in this order and check each layer alone: ambient (sky over ground colour), key with shadow map,
    ambient occlusion, practicals (lamps, windows, screens, fire), character fill, fog, reflection, effects.
-2. Quantise diffuse light into 3–4 key steps and 8–12 practical steps, spaced in the square root of intensity.
-   Break the step edges with low-frequency noise so they look brushed, not ringed.
+2. Quantise diffuse light into 3–4 key steps and 8–12 practical steps, and fog into about 14, spaced in the
+   square root of the amount. Break the edges of the light steps with low-frequency noise so they look
+   brushed, not ringed.
 3. Keep colour contrast between key and ambient (warm against cool). Give every practical a visible source, a
    radius, and a bounding box that stops it leaking through walls.
 4. Keep emissive surfaces below about 2× albedo so they hold their hue, and let bloom do the rest.
@@ -150,9 +152,9 @@ neon rain, dawn mist and snowy dusk: [lighting and grading](references/lighting-
 ## Stage 6 — Grading and palette lock
 
 1. Grade in one place: exposure shoulder, lift and gain, saturation, gamma.
-2. Shoot approved frames at three yaws and times with the palette off, then run `scripts/fit_palette.py`:
+2. Shoot approved frames at three yaws and two times with the palette off, then run `scripts/fit_palette.py`:
    k-means in OKLab, with pixel counts compressed so small accents keep a slot. Use 72–96 colours for a
-   painterly look.
+   painterly look. A trial fit right after look-dev shows early which colours merge.
 3. Map colours through a 32³ LUT with nearest filtering. Weight hue differences more than lightness, or greys
    borrow a neighbouring blue. Leave ordered dithering off unless banding shows on large gradients.
 4. Outline characters only, by darkening the pixel outside the silhouette by about a third. Leave scenery

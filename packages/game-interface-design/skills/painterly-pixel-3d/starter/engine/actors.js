@@ -4,7 +4,7 @@ import { lookUp, onlyKnown } from './check.js'
 import { Kit } from './kit.js'
 import { TAU } from './math.js'
 
-const COMMON = 'kind pose pos path speed start loop yaw y flat scale steps rate phase toolR toolL tweak'.split(' ')
+const BASE = 'kind pose pos path speed start loop yaw y flat scale steps rate phase toolR toolL tweak parts'.split(' ')
 const COSTUME = {
   human: 'skin top legs hair shoes eye long bun hood cap beanie open bare gloves scarf coat skirt pack packTrim',
   robot: 'shell trim boots glow cuff pack box hat band towel',
@@ -176,7 +176,7 @@ function human(o) {
   return k
 }
 
-const tools = {
+export const TOOLS = {
   hoe(k) {
     k.limb([0, -0.55, 0.05], [0, 0.72, -0.06], 0.019, 0.019, '#a27a4c')
     k.box(0, -0.6, 0.13, 0.17, 0.035, 0.17, '#9aa4ae')
@@ -234,7 +234,7 @@ const swing = (p, a, lift) => ({
   shinL: [0.1 + lift * Math.max(0, Math.cos(p)) ** 1.4, 0, 0],
   shinR: [0.1 + lift * Math.max(0, -Math.cos(p)) ** 1.4, 0, 0],
 })
-const POSES = {
+export const POSES = {
   walk: (p) => ({
     ...swing(p, 0.5, 0.95),
     hips: [0, 0.07 * Math.sin(p), 0, 0, Math.abs(Math.cos(p)) * 0.032 - 0.02, 0],
@@ -351,11 +351,13 @@ const POSES = {
 // The figure's mesh. Also the place where a misspelt option, pose, tool or bone is caught.
 export function actorKit(o) {
   const kind = o.kind ?? 'human'
-  onlyKnown(o, [...COMMON, ...lookUp(COSTUME, kind, 'actor kind').split(' ')], `${kind} option`)
+  onlyKnown(o, [...BASE, ...lookUp(COSTUME, kind, 'actor kind').split(' ')], `${kind} option`)
   onlyKnown(o.tweak ?? {}, Object.keys(ID), 'bone in tweak')
+  onlyKnown(o.parts ?? {}, Object.keys(ID), 'bone in parts')
   lookUp(POSES, o.pose ?? 'idle', 'pose')
   const k = kind === 'robot' ? robot(o) : human(o)
-  ;['toolR', 'toolL'].filter((hand) => o[hand]).forEach((hand) => on(k, hand, lookUp(tools, o[hand], 'tool')))
+  ;['toolR', 'toolL'].filter((hand) => o[hand]).forEach((hand) => on(k, hand, lookUp(TOOLS, o[hand], 'tool')))
+  Object.entries(o.parts ?? {}).forEach(([bone, draw]) => on(k, bone, draw))
   return k
 }
 

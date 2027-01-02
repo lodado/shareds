@@ -207,9 +207,14 @@ h1 {
 [data-state='drawn'] .stage:active {
   cursor: grabbing;
 }
-.stage canvas {
+.stage canvas,
+.stage img {
   display: block;
   width: 100%;
   height: 100%;
   image-rendering: pixelated;
+}
+/* The saved frame is as wide as the widest picture: a narrower one loses its sides and keeps its pixels whole. */
+.stage img {
+  object-fit: cover;
 }

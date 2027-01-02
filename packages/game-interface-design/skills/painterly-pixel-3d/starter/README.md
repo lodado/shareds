@@ -9,8 +9,10 @@ npm start                                             # http://127.0.0.1:4180/?s
 node scripts/shot.mjs rainy-alley --t 3,20 --zoom 3   # frames in shots/, plus an enlarged copy
 node scripts/shot.mjs rainy-alley --turn=-30,0,30 --view final,lighting,ids
 node scripts/shot.mjs rainy-alley --bench             # milliseconds per frame
+node scripts/catalogue.mjs                            # labelled pictures of the parts a scene is built from
 node scripts/audit.mjs                                # every scene: who walks into what
-node scripts/page.mjs rainy-alley --size 390x844 --ratio 3
+node scripts/page.mjs rainy-alley --size 390x844 --ratio 3   # the viewer as a visitor sees it
+node scripts/page.mjs rainy-alley --no-webgl          # the same in a browser that cannot draw the scene
 ```
 
 `CHROME_PATH` names the browser when it is not found. `--software` renders without a GPU, slower and with slightly
@@ -18,13 +20,14 @@ different pixels.
 
 | Folder     | Holds                                                                                                           |
 | ---------- | --------------------------------------------------------------------------------------------------------------- |
-| `scenes/`  | one recipe per scene, and its palette                                                                           |
+| `scenes/`  | one recipe per scene, its palette, and a saved frame for browsers without WebGL 2                               |
 | `engine/`  | `renderer.js` and `shaders.glsl` draw; `stage.js` is what a recipe works with; the rest is its library of parts |
-| `scripts/` | screenshots, the path audit and the local server                                                                |
+| `scripts/` | screenshots, the catalogue, the path audit and the local server                                                 |
 | `viewer.*` | the page: drag or slide to turn, layers, play and pause, whole-pixel enlargement at any size and pixel ratio    |
 
-To add a scene, write `scenes/<name>.js` and open `/?scene=<name>`. Nothing else needs a change. The keys, calls,
-materials and sprites are in the skill's `references/scene-recipe.md`.
+To add a scene, write `scenes/<name>.js` and open `/?scene=<name>`. Nothing else needs a change. When it is done, save a
+frame as `scenes/<name>.png` (`node scripts/shot.mjs <name> --size 704x360`): the viewer shows it where the scene cannot
+run. The keys, calls, materials and sprites are in the skill's `references/scene-recipe.md`.
 
 To put a scene on your own page, keep `engine/` and the scene, load `three` by import map or bundler, and follow
 `viewer.js`: one `await createEngine()` per page, one `new View(engine, recipe)` per scene, `view.render(seconds, { turn,

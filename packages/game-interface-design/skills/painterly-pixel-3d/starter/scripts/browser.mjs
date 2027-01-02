@@ -48,7 +48,7 @@ function findChrome() {
   return found
 }
 
-function flags(profile, ratio, software) {
+function flags(profile, { ratio, software, webgl }) {
   return [
     '--headless=new',
     '--remote-debugging-pipe',
@@ -62,6 +62,7 @@ function flags(profile, ratio, software) {
     '--ignore-gpu-blocklist',
     '--enable-unsafe-swiftshader', // WebGL 2 on a machine without a GPU
     ...(software ? ['--use-angle=swiftshader'] : []),
+    ...(webgl ? [] : ['--disable-3d-apis']),
     // Chrome does not start as root with its sandbox on. It only ever opens the page of this folder.
     ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
     'about:blank',
@@ -137,11 +138,12 @@ function complaint(method, params) {
   return null
 }
 
-// Opens url in a window of width x height CSS pixels at the given pixel ratio.
+// Opens url in a window of width x height CSS pixels at the given pixel ratio. calm is a system that asks for less
+// motion, and webgl: false a browser that cannot draw in 3D.
 // Resolves to { complaints, evaluate(expression), screenshot(), close() }.
-async function open(url, { width = 1280, height = 800, ratio = 1, software = false }) {
+async function open(url, { width = 1280, height = 800, ratio = 1, software = false, calm = false, webgl = true }) {
   const profile = mkdtempSync(path.join(tmpdir(), 'painterly-'))
-  const chrome = spawn(findChrome(), flags(profile, ratio, software), {
+  const chrome = spawn(findChrome(), flags(profile, { ratio, software, webgl }), {
     stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
   })
   const ended = new Promise((resolve) => chrome.once('close', resolve))
@@ -163,6 +165,10 @@ async function open(url, { width = 1280, height = 800, ratio = 1, software = fal
     await Promise.all(['Runtime.enable', 'Log.enable', 'Page.enable'].map((method) => send(method)))
     // 0 keeps the browser's own pixel ratio. An emulated one is laid out differently and puts a seam in the picture.
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: false })
+    if (calm) {
+      const features = [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+      await send('Emulation.setEmulatedMedia', { features })
+    }
     const evaluate = async (expression) => {
       const { result, exceptionDetails } = await send('Runtime.evaluate', {
         expression,

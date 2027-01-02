@@ -157,18 +157,18 @@ test('the painterly picture grows by whole device pixels and keeps its CSS width
 // A scene author has no other list of names, and a name that is missing there is as good as not built.
 test('the painterly scene reference names every key, option, material, sprite, pose, tool, bone and prop', () => {
   const engine = (file) => readFileSync(path.join(PAINTERLY, 'starter/engine', file), 'utf8')
-  const list = (file, name) => engine(file).split(`\nconst ${name} = `)[1].split(/\n[\])}]/)[0]
+  const list = (file, name) => engine(file).split(`const ${name} = `)[1].split(/\n[\])}]/)[0]
   const quoted = (text) => [...text.matchAll(/'(?<words>[^']+)'/g)].flatMap((m) => m.groups.words.split(' '))
   const named = (text, pattern) => [...text.matchAll(pattern)].map((m) => m.groups.name)
   const entry = /^ {2}(?<name>\w+)[(:]/gm
   const known = {
     'recipe key': quoted(list('stage.js', 'KEYS')),
     'kit option': quoted(list('kit.js', 'OPTIONS')),
-    material: named(list('kit.js', 'MAT'), entry),
+    material: named(list('kit.js', 'MATERIALS'), entry),
     sprite: named(engine('flora.js'), /(?:s\.add\(|^ {4}\[)'(?<name>\w+)', -?\d/gm),
-    'actor option': [...quoted(list('actors.js', 'COMMON')), ...quoted(list('actors.js', 'COSTUME'))],
+    'actor option': [...quoted(list('actors.js', 'BASE')), ...quoted(list('actors.js', 'COSTUME'))],
     bone: named(list('actors.js', 'BONES'), /^ {2}\['(?<name>\w+)'/gm),
-    tool: named(list('actors.js', 'tools'), entry),
+    tool: named(list('actors.js', 'TOOLS'), entry),
     pose: named(list('actors.js', 'POSES'), entry),
     prop: named(engine('props.js'), /^export (?:const|function) (?<name>\w+)/gm),
   }

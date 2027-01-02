@@ -60,8 +60,9 @@ TARGET_DIR: ./my-game
 `references/raster-view-rigging.md`는 승인된 래스터 스틸을 다시 그리지 않고 잘라 둔 레이어로 움직이는 방법을 다룬다. 정지 자세는 스틸과 같아야 하고, 뒷다리는 고정된 접합부 아래만 기울고 접히며, 몸 윤곽의 한 덩어리인 앞발은 장(場) 변환으로 곡선째 움직인다.
 
 `painterly-pixel-3d`는 렌더러와 소품·식물·사람을 스타터에 담았다. 새 장면은 설정, 바닥 그림, 배치를 적은 파일 하나다.
-`skills/painterly-pixel-3d/starter/`를 복사해 `npm ci`를 실행한 뒤 `node scripts/shot.mjs rainy-alley`로 640×360 프레임을 뽑고,
-`node scripts/audit.mjs`로 걷는 사람이 벽·수풀·다른 사람을 뚫는지 검사한다. 수치가 기준에 맞아도 예쁘다는 증거는 아니므로 확대한 그림을 눈으로 본다.
+`skills/painterly-pixel-3d/starter/`를 복사해 `npm ci`를 실행하고, `node scripts/catalogue.mjs`가 이름을 붙여 그려 주는 재질·소품·포즈 그림에서 쓸 것을 고른다.
+`node scripts/shot.mjs rainy-alley`로 640×360 프레임을 뽑고, `node scripts/audit.mjs`로 걷는 사람이 벽·수풀·다른 사람을 뚫는지 검사한다.
+수치가 기준에 맞아도 예쁘다는 증거는 아니므로 확대한 그림을 눈으로 본다.
 휴대폰 실기기, Firefox·Safari, 30분 넘는 재생, Unity·Unreal·Godot 대응은 확인하지 않았다.
 
 ## 요청 예시

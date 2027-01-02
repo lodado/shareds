@@ -8,8 +8,12 @@ no change for a new scene. Copy the starter out of the skill and work in the cop
 cp -R <skill>/starter my-scene && cd my-scene && npm ci
 node scripts/shot.mjs rainy-alley --view final,ids      # proves that this machine renders; PNGs land in shots/
 node scripts/audit.mjs rainy-alley                      # triangles, cards, lights, figures, 0 problems
+node scripts/catalogue.mjs                              # five sheets: materials, sprites, props, big, figures
 npm start                                               # viewer at http://127.0.0.1:4180/?scene=rainy-alley
 ```
+
+This page holds the names, `shots/catalogue-*.png` the looks: every material on a 1.4 m cube, every sprite with its size in
+pixels, every prop, pose and tool, enlarged twice. Open the sheets before choosing any of them.
 
 ## Smallest recipe that renders
 
@@ -103,21 +107,31 @@ in brackets, and the ranges are those of the five worked scenes.
 - `sun`: `dir` points to the light, at any length. `color` and `k` (.16–1) set the key, `sky` and `skyK` (.5–.86) the ambient
   from above, `ground` and `groundK` (.5–.6) the bounce from below. `ao` (.55) is the occlusion, `wrap` (.35) the softness on
   foliage. `fill` and `fillK` (0–.36) light characters only.
-- `fog`: `color` and `k`. `density` (0, used .18–.62) is mist that lies under `height` metres (0) and thins above it; it begins
-  `start` metres (6) in front of the target and is full 26 m further back. `air` (0, used .3–.62) is aerial perspective.
+- `fog`: `color` and its brightness `k` (1, used .4–.98). `density` (0, used .18–.62) is mist that lies under `height` metres (0)
+  and thins above it; it begins `start` metres (6) in front of the target and is full 26 m further back. `air` (0, used
+  .3–.82) is aerial perspective, from 1 m to 9.5 m behind the target. To shift `air` under a locked frame, move `target` along
+  the line of sight, x and z by the same amount d and y by .816 d. Mist that stays behind the hero: `start` 0 and `density` 3–5.
 - `wet`: reflection on glossy ground. `k` strength, `blur`, `ripple`, `sky` (colour where nothing is mirrored), `plane` (0, height
-  in metres), `bank: true` mirrors the terrain too. Rain on asphalt 1, 1, .8. Calm lake .96, .3, 1.2.
-- `rays`: sun shafts. `k` (.1), `len` (10 m), `top` (8 m), `color`.
+  in metres), `bank: true` mirrors the terrain too. Rain on asphalt 1, 1, .8. Calm lake .96, .3, 1.2. Standing water shows half
+  the lit colour of the ground plus `k` times the mirror image: paint the bed dark and choose `sky` a value step darker than
+  the sky that should appear in it. `sky` takes no fog, so where fog lies over water fade `s.gloss` to .1 and paint the
+  water in the colour of the fog. Behind a quay or bank, only what rises more than .82 m per metre of distance from the edge
+  shows in the water.
+- `rays`: sun shafts. `k` (.1), `len` (10 m), `top` (8 m), `color`. They need shade to stand out from, such as trees or a roof;
+  in the open they only lift the shadows, so start at .03 there.
 - `post`: `bloom` (0, used .3–.6) above `threshold` (.9), `gain` and `lift` as [r, g, b] (1 and 0; used .92–1.07 and 0–.08), `sat` (1),
   `gamma` (1), `outline` round characters (.35), `dither` (0, keep it).
 - `grass`: `cells` per side over `spread` metres to either side of the origin. Tufts per metre = cells / (2 · spread): 190–240
   cells over 15–17 m give 6–8.
 - `wind` (1): sway of grass and cards.
-- `height`: `(x, z) => y` in metres, flat without it. Keep it flat under roads and houses. `terrain: false` draws no ground.
+- `height`: `(x, z) => y` in metres, flat without it. Keep it flat under roads and houses. The ground has a vertex every 28 cm,
+  so a step turns into a slope of that width: for a quay, platform or pit put the drop 0.2 m inside the edge and cover it with
+  a wall and kerb of `kit.box` at least 0.3 m wide. `terrain: false` draws no ground.
 - `control`, `surface`, `glsl`: the painted ground, next section.
 - `palette`: list of `#rrggbb` from `fit_palette.py`. Leave it out until look-dev is done.
-- `build(stage)` runs once. `update(stage, t)` runs before every frame: flicker a light, swing a sign. `fx(stage, t)` runs every
-  frame and calls `stage.emitFx`, at most `fxMax` (512) times.
+- `build(stage)` runs once. `update(stage, t)` runs before every frame: flicker a light, turn a figure's `yaw`, change its
+  `tweak`. Scenery is one mesh and does not move. `fx(stage, t)` runs every frame and calls `stage.emitFx`, at most `fxMax`
+  (512) times. Both must depend on `t` alone.
 
 Presets for five times of day: [lighting and grading](lighting-and-grading.md).
 
@@ -126,7 +140,7 @@ Presets for five times of day: [lighting and grading](lighting-and-grading.md).
 `control` marks where things are, `surface` decides how they look. `control` is sampled every 17 cm and
 smoothed, so borders stay clean; the noise in `surface` tears them. Build the distances from
 `rectSdf(x0, x1, z0, z1)` (returns a function), `polySdf(points, x, z)`, `nearest(line, x, z).d - halfWidth`
-and `spline(points)`.
+and `spline(points)`. Join two shapes with `Math.min(a, b)` and let them overlap: where they only touch, a gap stays open.
 
 Inside `surface`, `p` is the position in world metres (`p.x` = x, `p.y` = z), `k.r k.g k.b k.a` are the four
 distances, and `s` is the result:
@@ -145,7 +159,8 @@ Helpers: `vn(p)` value noise, `fbm(p)` four octaves, `h21(p)` one random value p
 `stroke(p, dir, length, width)` one random value per brush stroke, `P3(t, a, b, c)` and `P4(t, a, b, c, d)`
 posterise `t`, and the finished surfaces `asphalt(p, dir, a, b, c)`, `dirt(p, dir, a, b, c)`, `snowy(p, a, b, c)`
 with tones from dark to light. Write noise as `fbm(p * .4)`: a feature is then about 2.5 m wide. Keep neighbouring
-tones within 0.05 of each other, or the ground turns into camouflage.
+tones within 0.05 of each other, or the ground turns into camouflage. A painted line stays closed from 4 cm of width along x
+or z, and from 6 cm when it runs level across the screen.
 
 ## Solid geometry: `stage.kit`
 
@@ -178,6 +193,11 @@ Colours are `#rrggbb`. Every call takes an options object last.
 | `open`, `bottom` | cylinder without caps, or with the lower cap                                           |
 | `facet`, `flat`  | flat shading; limb without round ends                                                  |
 | `s`              | pattern seed, when two neighbours came out alike                                       |
+
+Both sides of a face are drawn. One built the wrong way round looks right from the front and goes dark when the view turns
+to a grazing angle, so shoot `--turn=-30,30` after building with these calls. A `patch` looks to u × v: with u along +x and
+v up it looks to +z. In a `sweep`, sideways counts to the right of the direction of travel, and the section runs from its
+foot on the right over the top to its foot on the left.
 
 Materials: `flat siding shingle brick plank floor sheet plaster glass checker bark rock cloth tile hazard snow`,
 `goods thatch walltile screen snowtile rubble`. `goods` is a stocked shelf, `screen` an animated display, `glass`
@@ -224,9 +244,9 @@ pushes a side view across its width and is how a boat, bus or machine starts.
 ## Light, glass, cones
 
 - `stage.light([x, y, z], radius, color, k, [low, high])` is a practical. `k` runs from 0.9 (sign glow) to 2.7
-  (shop ceiling). The two corners box it in, so that light does not pass through walls; one light inside and one
-  outside the window do the work of a lit shop. 24 at most. Keep the returned light and change its `k` from
-  `base` in `update` to make it flicker.
+  (shop ceiling), and up to 3.4 for a lamp that has to show by dawn or dusk light. The two corners box it in, so
+  that light does not pass through walls; one light inside and one outside the window do the work of a lit shop.
+  24 at most. Keep the returned light and change its `k` from `base` in `update` to make it flicker.
 - `stage.cone([x, y, z], r0, r1, h, color, strength)` is a visible shaft; 0.03–0.08.
 - `stage.glass.push({ q: [a, b, c, d], color, a })` lays a pane over the picture; `a` 0.1–0.25.
 
@@ -249,6 +269,10 @@ pushes a side view across its width and is how a boat, bus or machine starts.
   `towel`.
 - **Adjusting a pose:** `tweak: { head: [0.2, 0.4, 0] }` replaces the rotation of one bone:
   `hips torso head armL foreL armR foreR thighL shinL thighR shinR toolR toolL`.
+- **Own costume or tool:** `parts: { torso: (k) => k.rbox(0, 0.16, 0.12, 0.3, 0.4, 0.03, 0.01, '#d9cba8') }` ties an apron on.
+  Each bone takes a function that draws with the calls of `stage.kit`. The origin is the joint, +z the front, +x the
+  figure's left. The torso rises 0.47 m from it, 0.37 m wide and 0.23 m deep; the head is a ball of 0.13 m round y 0.14;
+  arms and legs hang to −y, and a hand is the origin of `toolR` or `toolL`.
 
 Give every figure a top, legs and hair at least 30 luma apart, and one thing the background does not have.
 
@@ -271,11 +295,15 @@ fx(stage, t) {
 Options: `color`, `k` brightness, `a` opacity, `add` 0–1 from covering to glowing, `v` variant, `pivot` 0 foot – 1
 top, `s` scale in whole steps.
 
+Puffs are for smoke and steam, 5–40 of them at `a` .1–.4. Hundreds of faint ones turn into speckle under the palette; mist
+comes from `fog`.
+
 ## Order that works
 
-1. Settings, `control`, `surface`, then grey boxes for the masses. Shoot `--view final,geometry`.
+1. Catalogue sheets, settings, `control`, `surface`, then grey boxes for the masses. Shoot `--view final,geometry`.
 2. Figures and their paths, then `node scripts/audit.mjs <name>`. Repeat it after every change to walls or paths.
-3. One corner to final quality, then the rest, props by use.
+3. One corner to final quality. Fit a trial palette (step 6) and look at the corner at 4×: it shows early which colours
+   merge and which noise turns into speckle. Then the rest, props by use, with the trial palette out again.
 4. Light layers one at a time, checked with `--view lighting`.
 5. `--turn=-30,0,30` and `--t 3,10,20,40` before the palette.
 6. Palette, with `python` standing for `uv run --no-project --with pillow --with numpy python`. Import the module in
@@ -290,6 +318,8 @@ top, `s` scale in whole steps.
    `python <skill>/scripts/measure.py shots/<name>-t3.png --ids shots/<name>-t3-ids.png`.
 8. Look at `--zoom 4 --crop x,y,160,90` around every figure, sign and contact point. Numbers do not find a pole in
    front of a face.
+9. Save the approved frame for browsers that cannot draw it: `node scripts/shot.mjs <name> --size 704x360`, copied to
+   `scenes/<name>.png`. `node scripts/page.mjs <name> --no-webgl` shows the viewer with it.
 
 ## What usually goes wrong
 
@@ -299,6 +329,7 @@ top, `s` scale in whole steps.
 | The room is dark behind the glass   | the light's box ends before the wall, or a roof without `stage.hidden`   |
 | Whole floor lit through the walls   | a light without a box                                                    |
 | Dotted lines on a surface           | two faces closer than 3 cm                                               |
+| Dashed line along a ledge or frame  | its top is under one pixel deep: 5 cm or more, or flush with the wall    |
 | The audit reports foliage on a path | a bush or crown within 20 cm of the walking line: move either            |
 | A figure vanishes in mid-frame      | a path end inside the frame at some yaw: extend it, close it or `bounce` |
 | Nothing but noise at a distance     | grass above 8 tufts per metre, or flowers without drifts                 |

@@ -6,6 +6,7 @@ const STEP = 1 / 12 // seconds
 const LIMIT = 30 // degrees to either side
 const SWEEP = 75 // degrees for a drag across the whole picture
 const RETRIES = 3 // after the browser took the WebGL context away
+const NAME = /^[\w-]+$/ // the scene becomes part of an import and of an address: a plain file name, nothing else
 
 const main = document.querySelector('main')
 const box = document.querySelector('.stage')
@@ -78,18 +79,25 @@ function enable(on, text) {
   main.dataset.state = on ? 'drawn' : 'failed'
 }
 
+// Where the scene cannot run, its saved frame stands in, if there is one.
+function still() {
+  const picture = new Image()
+  picture.addEventListener('error', () => picture.remove())
+  picture.alt = main.querySelector('h1').textContent
+  picture.src = `./scenes/${scene}.png`
+  return picture
+}
+
 function stop(text) {
   cancelAnimationFrame(state.raf)
   state.raf = 0
   state.view = null
-  box.replaceChildren()
+  box.replaceChildren(...(NAME.test(scene) ? [still()] : []))
   enable(false, text)
 }
 
 async function start() {
-  // The name becomes part of an import, so nothing but a plain file name gets through.
-  if (!/^[\w-]+$/.test(scene)) throw new Error(`"${scene}" is not the name of a file in scenes/`)
-  if (!document.createElement('canvas').getContext('webgl2')) throw new Error('This browser has no WebGL 2')
+  if (!NAME.test(scene)) throw new Error(`"${scene}" is not the name of a file in scenes/`)
   const [{ createEngine, View }, { default: recipe }] = await Promise.all([
     import('./engine/renderer.js'),
     import(`./scenes/${scene}.js`),
@@ -97,6 +105,7 @@ async function start() {
   const title = recipe.title ?? scene
   document.title = title
   main.querySelector('h1').textContent = title
+  if (!document.createElement('canvas').getContext('webgl2')) throw new Error('This browser has no WebGL 2')
   const engine = await createEngine()
   engine.canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault()

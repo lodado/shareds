@@ -609,11 +609,10 @@ void main() {
   }
   float fh = exp(-max(P.y - uFogP.y, 0.) * 1.1), far = smoothstep(0., 1., (dot(P - uT, uD) + uFogP.z) / 26.);
   float fn = .55 + .45 * vn(P.xz * .16 + vec2(uTime * .05, 0.));
-  float fg = clamp(uFogP.x * fh * fn * far, 0., 1.);
-  fg = floor(fg * 10. + .5) / 10.;
   float air = uFogP.w * smoothstep(1., 9.5, dot(P - uT, uD));
-  fg = 1. - (1. - fg) * (1. - floor(air * 14. + .5) / 14.);
-  c = mix(c, uFog, fg * (1. - min(a.a, 1.) * .6));
+  float fg = 1. - (1. - clamp(uFogP.x * fh * fn * far, 0., 1.)) * (1. - air);
+  fg = floor(sqrt(fg) * 14. + .5) / 14.;  // steps of the root look even, also on a dark wall
+  c = mix(c, uFog, fg * fg * (1. - min(a.a, 1.) * .6));
   o = vec4(c, 1.);
 }
 

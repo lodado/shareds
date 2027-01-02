@@ -561,8 +561,8 @@ export class View {
     shared.uRes.value.set(w, h)
     shared.uTime.value = t
     this.aim(turn)
+    recipe.update?.(this.stage, t) // first, so that a pose it changes shows in this frame and not in the next
     this.moveActors(t)
-    recipe.update?.(this.stage, t)
     this.setLights()
     engine.renderer.setClearColor(0x000000, 0)
     this.draw(this.casters, engine.shadow)

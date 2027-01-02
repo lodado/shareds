@@ -12,6 +12,7 @@ from PIL import Image
 
 LUMA = np.array([0.299, 0.587, 0.114])
 ORPHAN = 48  # RGB sum: a pixel this far from all eight neighbours is noise
+BLOCK, CALM = 16, 12  # a block of 16 x 16 pixels whose luma deviates by less than 12 gives the eye a rest
 
 
 def load(path, width):
@@ -38,12 +39,19 @@ def orphans(rgb):
     return lone.mean() * 100
 
 
+def calm(luma):
+    rows, columns = (side // BLOCK for side in luma.shape)
+    blocks = luma[: rows * BLOCK, : columns * BLOCK].reshape(rows, BLOCK, columns, BLOCK)
+    return (blocks.std(axis=(1, 3)) < CALM).mean() * 100
+
+
 def frame_stats(rgb):
     luma = rgb @ LUMA
     return {
         "luma p5/p25/p50/p75/p95": np.percentile(luma, [5, 25, 50, 75, 95]).round().astype(int).tolist(),
         "saturation p5/p50/p95": np.percentile(saturation(rgb), [5, 50, 95]).round(2).tolist(),
         "local contrast": round(float(np.abs(np.diff(rgb, axis=1)).sum(2).mean()), 1),
+        "calm blocks %": round(float(calm(luma)), 1),
         "orphan pixels %": round(float(orphans(rgb)), 2),
         "colours": len(np.unique(rgb.reshape(-1, 3), axis=0)),
     }

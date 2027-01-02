@@ -21,7 +21,7 @@ const OPTIONS = (
 ).split(' ')
 
 // Pattern numbers in the shader's MESH_FS pass.
-const MAT = {
+export const MATERIALS = {
   flat: 0,
   siding: 1,
   shingle: 2,
@@ -96,7 +96,7 @@ export class Kit {
 
   spec(o = {}) {
     onlyKnown(o, OPTIONS, 'kit option')
-    return [lookUp(MAT, o.m ?? 'flat', 'material'), o.e ?? 0, o.g ?? 0, o.s ?? this.rnd()]
+    return [lookUp(MATERIALS, o.m ?? 'flat', 'material'), o.e ?? 0, o.g ?? 0, o.s ?? this.rnd()]
   }
 
   quad(a, b, c, d, color, o = {}) {
@@ -130,7 +130,7 @@ export class Kit {
     const k = o.skip ?? 'b'
     const top = o.top ?? color
     const P = { ...o, spec: sp }
-    const T = o.topM ? { ...o, spec: [lookUp(MAT, o.topM, 'material'), ...sp.slice(1)] } : P
+    const T = o.topM ? { ...o, spec: [lookUp(MATERIALS, o.topM, 'material'), ...sp.slice(1)] } : P
     if (!k.includes('s'))
       this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], color, {
         ...P,
