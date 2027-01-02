@@ -15,7 +15,7 @@ const SKILLS = fileURLToPath(new URL('../skills/', import.meta.url))
 const read = (rel) => readFileSync(path.join(SKILLS, rel), 'utf8')
 const cases = JSON.parse(read('threejs-game-wireframe/evals/boundary-cases.json'))
 
-const MODES = new Set(['PLAN_ONLY', 'FIGMA', 'THREEJS_WIREFRAME', 'PIXEL_SPRITE', 'CAT_MOTION', 'PIXEL_DIORAMA', 'SPRITE_STACK', 'VOXEL_CHARACTER', 'PRODUCTION', 'SOUND_SEARCH'])
+const MODES = new Set(['PLAN_ONLY', 'FIGMA', 'THREEJS_WIREFRAME', 'PIXEL_SPRITE', 'CAT_MOTION', 'PIXEL_DIORAMA', 'PAINTERLY_3D', 'SPRITE_STACK', 'VOXEL_CHARACTER', 'PRODUCTION', 'SOUND_SEARCH'])
 const LEVELS = new Set([null, 'LAYOUT_ONLY', 'FLOW_PROTOTYPE', 'PLAYABLE_GREYBOX'])
 const ECS = new Set(['n/a', 'optional', 'required'])
 const SKILL_FOR_MODE = {
@@ -25,6 +25,7 @@ const SKILL_FOR_MODE = {
   PIXEL_SPRITE: 'pixel-sprite-animation',
   CAT_MOTION: 'lifelike-cat-motion',
   PIXEL_DIORAMA: 'pixel-art-diorama',
+  PAINTERLY_3D: 'painterly-pixel-3d',
   SPRITE_STACK: 'sprite-stacking',
   VOXEL_CHARACTER: 'voxel-character',
   PRODUCTION: 'game-production',
@@ -101,7 +102,7 @@ test('work on a running game routes to production, which hands drawing and plann
   const production = read('game-production/SKILL.md')
   assert.match(router, /game that already runs[^\n]*`PRODUCTION`/)
   assert.match(router, /with no code yet stays `PLAN_ONLY`/)
-  for (const skill of ['reference-driven-game-design', 'pixel-sprite-animation', 'pixel-art-diorama', 'sprite-stacking', 'voxel-character']) {
+  for (const skill of ['reference-driven-game-design', 'pixel-sprite-animation', 'pixel-art-diorama', 'painterly-pixel-3d', 'sprite-stacking', 'voxel-character']) {
     assert.match(production, new RegExp(`\\(\\.\\./${skill}/SKILL\\.md\\)`), skill)
   }
 })
@@ -274,6 +275,29 @@ test('diorama lane carries composition, colour and pixel-craft rules and a secon
 
   const rubric = JSON.parse(read('pixel-art-diorama/evals/behavior-cases.json'))
   assert.ok(rubric.cases.some((c) => c.id === 'D-06-one-shot-aesthetics'))
+})
+
+// Low risk: static instruction routing for the painterly lane; what its starter computes is tested in starter.test.mjs.
+test('painterly 3D requests route apart from box dioramas to a lane that gates every stage and owns its review', () => {
+  const router = read('game-interface-design/SKILL.md')
+  const painterly = read('painterly-pixel-3d/SKILL.md')
+  const rule = router.split('\n').find((line) => /^- .*`PIXEL_DIORAMA`.*`PAINTERLY_3D`/.test(line)) ?? ''
+  assert.match(rule, /boxes[^.]*`PIXEL_DIORAMA`/)
+  assert.match(rule, /foliage[^.]*`PAINTERLY_3D`/)
+  assert.match(router, /A review request[^\n]*painterly scene → Painterly Pixel 3D[^\n]*stays read-only/)
+  assert.match(painterly, /ordered\s+P0–P3/)
+  assert.match(painterly, /without\s+editing\s+until\s+asked/)
+  for (const ref of ['art-bible', 'asset-production', 'lighting-and-grading', 'qa-checklist', 'rendering-pipeline', 'scene-recipe']) {
+    assert.match(painterly, new RegExp(`\\(references/${ref}\\.md\\)`), ref)
+  }
+  assert.match(painterly, /\(starter\/README\.md\)/)
+  const stages = painterly.split(/^## /m).filter((section) => section.startsWith('Stage '))
+  assert.equal(stages.length, 8)
+  for (const stage of stages.slice(0, -1)) assert.match(stage, /^\*\*Gate:\*\* /m, stage.split('\n')[0])
+  assert.match(stages.at(-1), /`LOOK`[\s\S]*`FUNCTION`/)
+  const rubric = JSON.parse(read('painterly-pixel-3d/evals/behavior-cases.json'))
+  assert.equal(rubric.status, 'not_executed')
+  assert.equal(new Set(rubric.cases.map((c) => c.id)).size, rubric.cases.length)
 })
 
 test('product copy rules ship byte-identical to the frontend-interface-design copy', () => {

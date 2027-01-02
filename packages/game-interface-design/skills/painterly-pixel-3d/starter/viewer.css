@@ -1,0 +1,221 @@
+/* One neutral dark surround, so every scene is judged against the same field. */
+:root {
+  color-scheme: dark;
+  --page: #1d2023;
+  --ink: #eceef0;
+  --soft: #aeb5bb;
+  --line: #3b4046;
+  --accent: #f2a46c;
+  font-family: system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  /* Without it a taller picture brings a scrollbar, the narrower page a smaller picture, and that flickers forever. */
+  scrollbar-gutter: stable;
+}
+/* High-contrast themes repaint backgrounds, and the chosen layer and the slider are made of nothing else. */
+@media (forced-colors: active) {
+  :root {
+    --page: Canvas;
+    --ink: CanvasText;
+    --soft: CanvasText;
+    --line: CanvasText;
+    --accent: Highlight;
+  }
+  .layers,
+  .turn input {
+    forced-color-adjust: none;
+  }
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+}
+main {
+  width: min(100% - 2 * clamp(12px, 3vw, 32px), 1440px);
+  margin-inline: auto;
+  padding-block: 16px 32px;
+}
+h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding-block: 12px;
+}
+.layers {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.layers legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.layers label {
+  position: relative;
+  display: inline-flex;
+}
+.layers input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.layers span,
+.play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding-inline: clamp(10px, 1.6vw, 18px);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.layers label + label span {
+  border-left: 0;
+}
+.layers input:checked + span {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--page);
+}
+.layers input:focus-visible + span {
+  position: relative;
+  z-index: 1;
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.play {
+  min-width: 84px;
+  cursor: pointer;
+}
+.drive {
+  display: flex;
+  flex: 1 1 328px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  max-width: 588px;
+}
+.turn {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: 12px;
+}
+.degrees {
+  width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* Drawn by hand: accent-color is missing in Safari before 26.2 and the default track vanishes on a dark page. */
+.turn input {
+  flex: 1;
+  height: 44px;
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.turn input::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--soft);
+}
+.turn input::-moz-range-track {
+  height: 4px;
+  background: var(--soft);
+}
+.turn input::-webkit-slider-thumb {
+  width: 14px;
+  height: 26px;
+  margin-top: -11px;
+  border: 0;
+  -webkit-appearance: none;
+  background: var(--accent);
+}
+.turn input::-moz-range-thumb {
+  width: 14px;
+  height: 26px;
+  border: 0;
+  border-radius: 0;
+  background: var(--accent);
+}
+@media (hover: hover) {
+  .layers input:not(:checked, :disabled):hover + span,
+  .play:not(:disabled):hover {
+    border-color: var(--ink);
+  }
+}
+.layers:disabled,
+.play:disabled,
+.turn input:disabled {
+  opacity: 0.45;
+}
+.layers:disabled input,
+.play:disabled,
+.turn input:disabled {
+  cursor: default;
+}
+.note {
+  margin: 0 0 12px;
+  max-width: 70ch;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+/* Empty it takes no room, but it stays there for screen readers: they announce what changes, not what appears. */
+.note:empty {
+  margin: 0;
+}
+
+/* viewer.js sets the size, always a whole number of device pixels for each pixel of the picture. */
+.stage {
+  background: #0b0c0e;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+[data-state='drawn'] .stage {
+  cursor: grab;
+}
+[data-state='drawn'] .stage:active {
+  cursor: grabbing;
+}
+.stage canvas,
+.stage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+/* The saved frame is as wide as the widest picture: a narrower one loses its sides and keeps its pixels whole. */
+.stage img {
+  object-fit: cover;
+}

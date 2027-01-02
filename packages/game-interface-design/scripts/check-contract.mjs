@@ -12,7 +12,7 @@ import { validateReport } from './validate-design.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PLUGIN = 'game-interface-design'
-const SKILLS = ['game-interface-design', 'game-production', 'lifelike-cat-motion', 'pixel-art-diorama', 'pixel-sprite-animation', 'pixabay-sound-search', 'reference-driven-game-design', 'sprite-stacking', 'threejs-game-wireframe', 'voxel-character']
+const SKILLS = ['game-interface-design', 'game-production', 'lifelike-cat-motion', 'painterly-pixel-3d', 'pixel-art-diorama', 'pixel-sprite-animation', 'pixabay-sound-search', 'reference-driven-game-design', 'sprite-stacking', 'threejs-game-wireframe', 'voxel-character']
 const IGNORED_DIRS = new Set(['node_modules', 'dist', '.git', 'test-results', 'playwright-report', '.test-tmp'])
 const LINK = /\]\((?<inner>[^)]*)\)/g
 

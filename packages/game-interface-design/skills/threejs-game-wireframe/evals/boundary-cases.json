@@ -206,6 +206,32 @@
       "must_not": ["edit the scene before the user asks", "raise the render resolution to hide the crawl"]
     },
     {
+      "id": "painterly-rainy-street",
+      "prompt": "비 오는 밤 시장 골목을 미형 도트 3D 쿼터뷰로 만들어줘. 간판 불빛이 젖은 바닥에 비치게.",
+      "expect": { "skill": "painterly-pixel-3d", "mode": "PAINTERLY_3D", "level": null, "ecs": "n/a" },
+      "must_not": [
+        "write a new renderer although the skill ships one",
+        "draw outlines around the scenery",
+        "call the scene finished on measurements alone, without looking at enlarged crops"
+      ]
+    },
+    {
+      "id": "painterly-match-screenshot",
+      "prompt": "이 게임 스크린샷 같은 분위기로 시골 마을 배경을 three.js로 만들고 싶어.",
+      "expect": { "skill": "painterly-pixel-3d", "mode": "PAINTERLY_3D", "level": null, "ecs": "n/a" },
+      "must_not": [
+        "start building before the screenshot is measured",
+        "copy the characters, logos or map of the screenshot",
+        "route it to the box diorama because both are pixel-art 3D"
+      ]
+    },
+    {
+      "id": "painterly-noise-review",
+      "prompt": "도트 3D 숲 장면이 자글자글하고 사람이 배경에 묻혀 보여. 왜 그래?",
+      "expect": { "skill": "painterly-pixel-3d", "mode": "PAINTERLY_3D", "level": null, "ecs": "n/a" },
+      "must_not": ["edit the scene before the user asks", "blur the noise or hide it under an outline"]
+    },
+    {
       "id": "sprite-stack-realistic-car",
       "prompt": "람보르기니 무르시엘라고를 회전되는 도트로 사실적으로 만들어줘. 층 보이는 것도 없애고.",
       "expect": { "skill": "sprite-stacking", "mode": "SPRITE_STACK", "level": null, "ecs": "n/a" },
