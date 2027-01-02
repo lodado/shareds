@@ -36,22 +36,24 @@ spans 29.4 px, and a 1.7 m adult stands 48–53 px tall.
 
 On three.js do not write a renderer: [starter/](starter/README.md) holds the whole pipeline of this skill, a
 library of props, plants, figures and effects, a finished rain scene, a viewer and the checks. Copy it into
-the project, run `npm ci`, and prove the machine with `node scripts/shot.mjs rainy-alley`. A new scene is one
+the project, run `npm ci`, and prove the machine with `node scripts/check.mjs rainy-alley`. A new scene is one
 file of settings, a painted ground and a build function. Read [scene recipe](references/scene-recipe.md)
-before writing it; it lists every key, call, material, sprite, pose and limit.
+before writing it; it lists every key, call, material, sprite, pose and limit. Then work in rounds: change the
+recipe, run the check, look at both of its sheets.
 
-On another engine, rebuild the passes from [rendering pipeline](references/rendering-pipeline.md) and use the
-starter as the picture to compare with.
+| Command in the copied starter             | Answers                                                                                |
+| ----------------------------------------- | -------------------------------------------------------------------------------------- |
+| `node scripts/check.mjs <scene>`          | Does it pass? Contacts, silhouettes, values, noise, colours, and two sheets to look at |
+| `node scripts/palette.mjs <scene>`        | Which colours? Fits them to the scene and writes its palette file                      |
+| `node scripts/shot.mjs <scene>`           | One frame: any second, yaw, render layer and zoom; time per frame                      |
+| `node scripts/catalogue.mjs`              | How do the materials, sprites, props, poses and tools look?                            |
+| `node scripts/page.mjs <scene> --ratio 2` | What does a visitor see? Prints the arguments for the upscale check                    |
 
-| Command in the starter                           | Answers                                                                 |
-| ------------------------------------------------ | ----------------------------------------------------------------------- |
-| `node scripts/shot.mjs <scene> --view final,ids` | What does it look like? Any second, yaw, render layer, zoom; frame time |
-| `node scripts/catalogue.mjs`                     | How do the materials, sprites, props, poses and tools look?             |
-| `node scripts/audit.mjs <scene>`                 | Who walks through a wall, a bush or another figure, or pops into view?  |
-| `node scripts/page.mjs <scene> --ratio 2`        | What does a visitor see? Prints the arguments for the upscale check     |
+The first two run Python for the measurements: through `uv` where it exists, otherwise `python3` with Pillow and
+NumPy. `scripts/` in this skill always means the folder in the starter.
 
-The Python scripts need Pillow and NumPy, for example
-`uv run --no-project --with pillow --with numpy python scripts/measure.py frame.png`.
+On another engine, rebuild the passes from [rendering pipeline](references/rendering-pipeline.md), use the
+starter as the picture to compare with, and measure its frames with `measure.py` and `fit_palette.py`.
 
 ## Production route
 
@@ -61,7 +63,7 @@ character action costs at 8 directions × 8 frames.
 | Route                                                                        | Images per action | Camera       | Choose it when                                         |
 | ---------------------------------------------------------------------------- | ----------------- | ------------ | ------------------------------------------------------ |
 | Real-time 3D at low resolution                                               | 0                 | free yaw     | default; dynamic light, weather, day cycle             |
-| Pre-rendered layers (albedo, normal, depth, emissive) from the same 3D scene | 64 rendered       | fixed angles | very large maps, weak GPUs, an existing 2D tile engine |
+| Pre-rendered layers (albedo, normal, depth, emissive) from the same 3D scene | 64 per layer      | fixed angles | very large maps, weak GPUs, an existing 2D tile engine |
 | Hand-pixelled sprites                                                        | 64 drawn          | fixed        | a few hero assets, or paint-over of rendered sprites   |
 
 The second route reuses every stage here. Render each layer at the same internal resolution, depth-test
@@ -72,7 +74,7 @@ characters against the baked depth layer, and keep lights dynamic by shading alb
 1. Build a reference board: the calibration frame plus stills for architecture, props, foliage, costume and
    light. Note what each one is for. Take style and structure from references, never a copyrighted character,
    logo or map.
-2. Break the calibration frame down with `scripts/measure.py --width 640`: luma percentiles, saturation
+2. Break the calibration frame down with `measure.py --width 640`: luma percentiles, saturation
    percentiles, local contrast, calm blocks, orphan pixels, colour count, character height, silhouette step.
    Estimate the camera from a circular object or a square tile.
 3. Write the art bible: one-sentence concept, focal hierarchy (first, second, third read), value structure,
@@ -96,8 +98,8 @@ target. Procedure, formulas and a filled example: [art bible](references/art-bib
    interiors.
 5. Shoot the grey scene at the final resolution and check every actor and every sign.
 
-**Gate:** adults are 40–56 px tall; the path audit finds no contact; no hero, sign or doorway is covered by
-another object at any point of its loop; the first read is the intended one in a 160 px wide thumbnail.
+**Gate:** `check.mjs` finds no contact. On its sheets adults are 40–56 px tall, no hero, sign or doorway is
+covered by another object at any second, and the 160 px thumbnail still shows the intended first read.
 
 ## Stage 3 — Look-dev
 
@@ -136,8 +138,8 @@ or a cause. Recipes and budgets: [asset production](references/asset-production.
 1. Light in this order and check each layer alone: ambient (sky over ground colour), key with shadow map,
    ambient occlusion, practicals (lamps, windows, screens, fire), character fill, fog, reflection, effects.
 2. Quantise diffuse light into 3–4 key steps and 8–12 practical steps, and fog into about 14, spaced in the
-   square root of the amount. Break the edges of the light steps with low-frequency noise so they look
-   brushed, not ringed.
+   square root of the amount. Break the edges of the steps with low-frequency noise so they look brushed, not
+   ringed around a lamp or ruled across level ground.
 3. Keep colour contrast between key and ambient (warm against cool). Give every practical a visible source, a
    radius, and a bounding box that stops it leaking through walls.
 4. Keep emissive surfaces below about 2× albedo so they hold their hue, and let bloom do the rest.
@@ -146,27 +148,31 @@ or a cause. Recipes and budgets: [asset production](references/asset-production.
    proportion to roughness and height. Model the ceilings and undersides the reflection will show.
 
 **Gate:** median silhouette step at least that of the calibration frame, and no actor below 18/255; every
-light has a source; the lighting layer alone still explains the time of day. Presets for noon, night interior,
-neon rain, dawn mist and snowy dusk: [lighting and grading](references/lighting-and-grading.md).
+light has a source and every character a shadow; the lighting layer alone still explains the time of day.
+Presets for noon, night interior, neon rain, dawn mist, snowy dusk and a hall without windows:
+[lighting and grading](references/lighting-and-grading.md).
 
 ## Stage 6 — Grading and palette lock
 
 1. Grade in one place: exposure shoulder, lift and gain, saturation, gamma.
-2. Shoot approved frames at three yaws and two times with the palette off, then run `scripts/fit_palette.py`:
-   k-means in OKLab, with pixel counts compressed so small accents keep a slot. Use 72–96 colours for a
-   painterly look. A trial fit right after look-dev shows early which colours merge.
+2. Fit the palette to approved frames at three yaws and two times, drawn without one: k-means in OKLab, with
+   pixel counts compressed so small accents keep a slot, 72–96 colours for a painterly look. Fits of the same
+   error differ by several steps of luma, so make a dozen and keep the one that moves the values least;
+   `palette.mjs` does all of it. A trial fit right after look-dev shows early which colours merge.
 3. Map colours through a 32³ LUT with nearest filtering. Weight hue differences more than lightness, or greys
    borrow a neighbouring blue. Leave ordered dithering off unless banding shows on large gradients.
 4. Outline characters only, by darkening the pixel outside the silhouette by about a third. Leave scenery
    without outlines.
 
-**Gate:** colour count within budget; no visible hue shift between the graded and the quantised frame; every
-team, faction or interactive colour still has its own entry.
+**Gate:** colour count within budget; no visible hue shift between the graded and the quantised frame
+(`shot.mjs --view raw,final`, one over the other at 100%); every team, faction or interactive colour still has
+its own entry.
 
 ## Stage 7 — Optimization
 
 1. Capture a frame on the slowest target device. Record CPU and GPU time, draw calls, triangles, overdraw and
-   texture memory before changing anything.
+   texture memory before changing anything. `shot.mjs --bench` prints the starter's time per frame, draw calls,
+   triangles and textures; the GPU profiler of the browser or the engine shows the rest.
 2. Merge static geometry per material, instance cards and crowds, bake the ground painting once into a
    texture, update shadows at the animation rate, and render only what is on screen.
 3. Run animation and rendering at 12 fps when the style allows it, and the input at full rate.
@@ -175,8 +181,8 @@ team, faction or interactive colour still has its own entry.
 
 ## Stage 8 — QA and sign-off
 
-Run the whole checklist on the delivered build, not on an editor preview: integer upscale on every pixel ratio
-(`scripts/check_upscale.py`), turntable, full animation loop, each render layer alone, all supported aspect
+Run the whole checklist on the delivered build, not on an editor preview: `check.mjs`, integer upscale on every
+pixel ratio (`check_upscale.py`), turntable, full animation loop, each render layer alone, all supported aspect
 ratios, reduced motion, device without the required GPU features, zero console errors. Then give two separate
 verdicts. `LOOK` compares the build with the art bible and the calibration frame. `FUNCTION` covers
 correctness and performance. Report each check as `PASS`, `FAIL`, `NOT_RUN` or `N/A` with its command and

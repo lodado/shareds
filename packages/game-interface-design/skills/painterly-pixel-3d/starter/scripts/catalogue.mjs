@@ -1,12 +1,10 @@
 // node scripts/catalogue.mjs [--software] [--out shots]
 // Labelled pictures of everything a recipe can name: materials, sprites with their size in pixels, props, big props
 // and plants, poses and tools. The names come from the engine, so nothing is missing. Exits 1 on a warning or error.
-import { Buffer } from 'node:buffer'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { visit } from './browser.mjs'
 import { flag, text } from './options.mjs'
+import { saveIn } from './save.mjs'
 
 const { values: o } = parseArgs({ options: { out: text('shots'), software: flag } })
 
@@ -113,12 +111,8 @@ async function draw() {
   ]
 }
 
-mkdirSync(o.out, { recursive: true })
+const save = saveIn(o.out)
 await visit('/scripts/frame.html', { software: o.software }, async (page) => {
   const sheets = await page.evaluate(`(${draw})()`)
-  sheets.forEach(([name, image]) => {
-    const file = path.join(o.out, `catalogue-${name}.png`)
-    writeFileSync(file, Buffer.from(image.split(',')[1], 'base64'))
-    console.log(file)
-  })
+  sheets.forEach(([name, image]) => save(`catalogue-${name}`, image))
 })

@@ -2,9 +2,10 @@
 
 python fit_palette.py --colours 80 --out pier.palette.js frame1.png frame2.png frame3.png
 
-Capture the frames with the palette LUT switched off. A .js output is a module that exports the list for a recipe;
-any other name gets JSON. Also prints the eight colours that cover most of the frames: run it with --colours 8 on a
-reference to name its material colours. Requires Pillow and NumPy.
+Capture the frames with the palette LUT switched off. Fits with the same error differ by several steps of luma, so it
+makes --tries of them and keeps the one that moves the values of the frames least. A .js output is a module that
+exports the list for a recipe; any other name gets JSON. Also prints the eight colours that cover most of the frames:
+run it with --colours 8 on a reference to name its material colours. Requires Pillow and NumPy.
 """
 import argparse
 import json
@@ -14,6 +15,9 @@ from PIL import Image
 
 HUE_WEIGHT = 2.3  # multiplies OKLab a and b; use the squared value in the LUT search
 COUNT_POWER = 0.45  # compresses pixel counts so small accents keep a cluster
+LUMA = np.array([0.299, 0.587, 0.114]) * 255
+MARKS = [5, 25, 50, 75, 95]
+DARK = 45  # the same limit as in measure.py
 
 TO_LMS = np.array(
     [
@@ -51,7 +55,12 @@ def histogram(paths):
     return colours[keep], counts[keep]
 
 
-def fit(colours, counts, k, rounds=60, seed=7):
+def closest(points, centres):
+    return ((centres**2).sum(1) - 2 * points @ centres.T).argmin(1)
+
+
+def fit(colours, counts, k, seed, rounds=60):
+    """The centres, which of them each colour goes to, and the weighted mean error."""
     scale = np.array([1, HUE_WEIGHT, HUE_WEIGHT])
     points, weights = oklab(colours) * scale, counts.astype(float) ** COUNT_POWER
     random = np.random.default_rng(seed)
@@ -63,14 +72,28 @@ def fit(colours, counts, k, rounds=60, seed=7):
         nearest = np.minimum(nearest, ((points - centres[-1]) ** 2).sum(1))
     centres = np.array(centres)
     for _ in range(rounds):
-        owner = ((points[:, None] - centres[None]) ** 2).sum(2).argmin(1)
+        owner = closest(points, centres)
         for c in range(k):
             mine = owner == c
             if mine.any():
                 centres[c] = np.average(points[mine], axis=0, weights=weights[mine])
-    owner = ((points[:, None] - centres[None]) ** 2).sum(2).argmin(1)
+    owner = closest(points, centres)
     error = np.average(np.sqrt(((points - centres[owner]) ** 2).sum(1)), weights=weights)
-    return srgb(centres / scale), np.bincount(owner, counts, k) / counts.sum(), error
+    return np.round(srgb(centres / scale) * 255) / 255, owner, error
+
+
+def values(colours, counts):
+    """Luma percentiles of the frames and, last, the share of their pixels that is too dark to read."""
+    luma = colours @ LUMA
+    order = luma.argsort()
+    covered = counts[order].cumsum() / counts.sum() * 100
+    return np.append(luma[order][np.searchsorted(covered, MARKS)], counts[luma < DARK].sum() / counts.sum() * 100)
+
+
+def best(colours, counts, k, tries):
+    wanted = values(colours, counts)
+    fits = [fit(colours, counts, k, seed) for seed in range(tries)]
+    return min(fits, key=lambda made: np.abs(values(made[0][made[1]], counts) - wanted).max())
 
 
 def module(names, per_row=12):
@@ -84,12 +107,14 @@ def main():
     args.add_argument("frames", nargs="+")
     args.add_argument("--colours", type=int, default=80)
     args.add_argument("--out", default="palette.json")
+    args.add_argument("--tries", type=int, default=12)
     args = args.parse_args()
 
     colours, counts = histogram(args.frames)
     if len(colours) < args.colours:
         raise SystemExit(f"the frames hold {len(colours)} colours, fewer than {args.colours}: shoot them without a palette")
-    centres, shares, error = fit(colours, counts, args.colours)
+    centres, owner, error = best(colours, counts, args.colours, args.tries)
+    shares = np.bincount(owner, counts, args.colours) / counts.sum()
     levels = {}
     for level, share in zip(map(tuple, np.round(centres * 255).astype(int)), shares):
         levels[level] = levels.get(level, 0) + share
@@ -97,7 +122,10 @@ def main():
     names = ["#%02x%02x%02x" % c for c in ordered]
     with open(args.out, "w", encoding="utf-8") as file:
         file.write(module(names) if args.out.endswith(".js") else json.dumps(names, indent=1))
-    print(f"{len(names)} colours, weighted mean error {error:.4f}, written to {args.out}")
+    print(f"{len(names)} colours, weighted mean error {error:.4f}, the best of {args.tries} fits, written to {args.out}")
+    for name, seen in (("frames", colours), ("palette", centres[owner])):
+        *marks, dark = values(seen, counts).round().astype(int).tolist()
+        print(f"{name:8} luma p5/p25/p50/p75/p95 {marks}, {dark}% of the pixels under {DARK}")
     largest = sorted(levels, key=levels.get, reverse=True)[:8]
     print("largest: " + ", ".join("#%02x%02x%02x %.0f%%" % (*c, 100 * levels[c]) for c in largest))
 

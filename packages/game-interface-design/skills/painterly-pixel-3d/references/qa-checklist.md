@@ -5,30 +5,36 @@ a GPU and a software renderer, draw a few per cent of the pixels differently; co
 
 ## Checklist
 
-| Check            | Method                                                                                                        | Pass                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Integer upscale  | `starter/scripts/page.mjs`, then `check_upscale.py`, once per supported pixel ratio, at the real scale factor | 100% of blocks uniform                         |
-| Character height | `measure.py --ids`, standing adults that nothing covers and that hold nothing above the head                  | 40–56 px                                       |
-| Silhouette step  | `measure.py --ids`, every character in the hero frame                                                         | ≥ 18, median ≥ reference                       |
-| Calm blocks      | `measure.py`                                                                                                  | ≥ 25%, ≥ 20% if tiled roofs fill the frame     |
-| Orphan pixels    | `measure.py`                                                                                                  | ≤ 1%                                           |
-| Colour count     | `measure.py`, unique colours in the final frame                                                               | ≤ 96                                           |
-| Value match      | luma percentiles against the calibration frame, benchmark scene only                                          | ±12 for p5–p95                                 |
-| Side by side     | crops of the same size at 4–5×, build beside reference                                                        | reviewed: grass, hard surface, character, edge |
-| Turntable        | `shot.mjs --turn=-30,-20,-10,0,10,20,30`                                                                      | no gaps, no holes, no swimming texture         |
-| Animation loop   | one full loop at the shipping frame rate, or `shot.mjs --t 0,5,10,15`                                         | no clipping, sliding or covered heroes         |
-| Clipping         | `starter/scripts/audit.mjs`: every path for one round against walls, glass and plants, every pair for an hour | 0 problems                                     |
-| Render layers    | `shot.mjs --view geometry,albedo,lighting,depth`; judge `lighting` on dry ground, water and fog distort it    | each layer reads by itself                     |
-| Aspect ratios    | narrowest and widest supported frame                                                                          | no empty terrain, focal point inside           |
-| Reproducibility  | render the same recipe in two fresh sessions on the same GPU and compare                                      | 0 different pixels                             |
-| Frame time       | `shot.mjs --bench` or the engine profiler: average of at least 40 frames after warm-up on the target device   | within budget                                  |
-| Errors           | console and GPU validation output                                                                             | 0                                              |
-| Fallback         | `page.mjs --no-webgl`; then lose the context by hand with the `WEBGL_lose_context` extension                  | saved frame and the reason shown, page usable  |
-| Reduced motion   | `page.mjs --calm`; then the controls by hand with the system setting on                                       | static frame, controls still work              |
+`node scripts/check.mjs <scene>` judges the first seven rows and draws the sheets for the next four. For a frame of another
+engine, `measure.py frame.png --ids ids.png --check` judges rows three to seven.
+
+| Check            | Method                                                                                                                            | Pass                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Contacts         | every path for one round against walls, glass and plants, every pair for an hour                                                  | 0 problems                                        |
+| Same picture     | the recipe built twice on the same GPU                                                                                            | 0 different pixels                                |
+| Silhouette step  | every character in the hero frame                                                                                                 | ≥ 18, median ≥ 30 or the reference's              |
+| Dark pixels      | share under luma 45                                                                                                               | ≤ 25%                                             |
+| Calm blocks      | share of 16 × 16 px blocks with little contrast                                                                                   | ≥ 25%, ≥ 20% if tiled roofs fill the frame        |
+| Orphan pixels    | share that differs from all eight neighbours                                                                                      | ≤ 1%                                              |
+| Colour count     | unique colours in the final frame                                                                                                 | ≤ 96                                              |
+| Character height | figures sheet and the printed heights: standing adults that nothing covers and that hold nothing above the head or below the feet | 40–56 px                                          |
+| Animation loop   | the four seconds on the sheet; a long round with `shot.mjs --t 0,2,4,6,8,10`                                                      | no sliding, no covered hero                       |
+| Render layers    | the layers on the sheet; judge `lighting` on dry ground, water and fog distort it                                                 | each reads by itself, every figure casts a shadow |
+| Turntable        | the four angles on the sheet, then `shot.mjs --turn=-30,-20,-10,0,10,20,30`                                                       | no gaps, no holes, no swimming texture            |
+| Palette          | `shot.mjs --view raw,final`, one over the other at 100%                                                                           | no visible hue shift                              |
+| Value match      | luma percentiles against the calibration frame, benchmark scene only                                                              | ±12 for p5–p95                                    |
+| Side by side     | crops of the same size at 4–5×, build beside reference                                                                            | reviewed: grass, hard surface, character, edge    |
+| Integer upscale  | `page.mjs`, then `check_upscale.py`, once per supported pixel ratio, at the real scale factor                                     | 100% of blocks uniform                            |
+| Aspect ratios    | narrowest and widest supported frame                                                                                              | no empty terrain, focal point inside              |
+| Frame time       | `shot.mjs --bench` or the engine profiler: average of at least 40 frames after warm-up on the target device                       | within budget                                     |
+| Errors           | console and GPU validation output                                                                                                 | 0                                                 |
+| Fallback         | `page.mjs --no-webgl`; then lose the context by hand with the `WEBGL_lose_context` extension                                      | saved frame and the reason shown, page usable     |
+| Reduced motion   | `page.mjs --calm`; then the controls by hand with the system setting on                                                           | static frame, controls still work                 |
 
 ## Self-review passes
 
-Look at the frame at 100%, as a 160 px thumbnail, and at 5× zoom. In this order:
+Look at the frame at 100%, as a 160 px thumbnail (`shot.mjs --zoom .25`), and at 5× (`--zoom 5 --crop x,y,w,h`). In
+this order:
 
 1. **Read.** First, second and third read match the art bible.
 2. **Occlusion.** No head, hand, face, sign or door is cut by an eave, post, wire or tree.
@@ -49,6 +55,7 @@ Look at the frame at 100%, as a 160 px thumbnail, and at 5× zoom. In this order
 | Muddy night scene                                    | ambient too dark, no character fill                                           | raise cool ambient, add linked fill, add a practical                                                               |
 | Lamp burns to white                                  | emissive above 2× albedo                                                      | lower emissive, let bloom add the glow                                                                             |
 | Perfect rings around lamps                           | uniform light steps                                                           | noise of half a step before quantising                                                                             |
+| Straight bands across level ground                   | fog quantised from the distance alone                                         | noise on the distance before quantising                                                                            |
 | Grey picks up a blue tint                            | palette metric ignores hue                                                    | give the grey a clearer hue, or raise `HUE_WEIGHT` in `fit_palette.py` and its square `HUE` in `engine/palette.js` |
 | Dotted line along a seam                             | coplanar faces                                                                | separate them by 3 cm, one pixel                                                                                   |
 | Dashed line along a ledge, sill or rail              | its top is less than a pixel deep on screen                                   | make it at least 5 cm deep, or flush with the wall                                                                 |

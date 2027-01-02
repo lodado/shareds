@@ -7,6 +7,7 @@ import process from 'node:process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { lookUp, onlyKnown, onlyNumbers, SCENE_NAME } from '../skills/painterly-pixel-3d/starter/engine/check.js'
 import { fitPicture } from '../skills/painterly-pixel-3d/starter/engine/fit.js'
 import { polySdf } from '../skills/painterly-pixel-3d/starter/engine/math.js'
 import { pathLength } from '../skills/painterly-pixel-3d/starter/engine/motion.js'
@@ -66,9 +67,9 @@ test('architecture doc lists systems in the order stepWorld runs them', () => {
 })
 
 // The painterly starter's contact audit, on plain data shaped like a built stage: no three.js, no browser.
-const stage = ({ walls = [], glass = [], leaves = [], plants = [], actors }) => ({
+const stage = ({ walls = [], glass = [], leaves = [], plants = [], ground = () => 0, actors }) => ({
   cam: { ppm: 24 * Math.SQRT2, pitch: 30, yaw: 45, target: [0, 0, 0] },
-  ground: () => 0,
+  ground,
   kit: { pos: walls.flat(2) },
   glass: glass.map((q) => ({ q })),
   cards: {
@@ -113,6 +114,17 @@ test('a figure that walks through a wall fails the contact audit and a doorway l
   )
   assert.deepEqual(kinds({ walls: doorway(0.45), actors: [giant] }), ['scenery'])
   assert.deepEqual(kinds({ walls: doorway(0.61), actors: [giant] }), [])
+})
+
+test('the contact audit looks at the whole way and at the height of the ground', () => {
+  // between two looks that are further apart than the body is wide there would be room for a wall
+  for (const x of [0.3, 1.1, 1.7, 7.5, -11.3]) {
+    assert.deepEqual(kinds({ walls: [sheet(x, [-4, 4], TALL)], actors: [walker(ACROSS)] }), ['scenery'], `wall at ${x}`)
+  }
+  const hill = { ground: (x) => (Math.abs(x) < 2 ? 2.2 : 0), actors: [walker(ACROSS)] }
+  assert.deepEqual(kinds({ ...hill, walls: [sheet(0, [-4, 4], TALL)] }), [], 'the wall ends below the knee up there')
+  assert.deepEqual(kinds({ ...hill, walls: [sheet(0, [-4, 4], [3, 5])] }), ['scenery'])
+  assert.deepEqual(kinds({ ...hill, walls: [sheet(0, [-4, 4], [3, 5])], actors: [walker(ACROSS, { flat: true })] }), [])
 })
 
 test('the contact audit stops a figure at a pane of glass as well', () => {
@@ -214,14 +226,32 @@ test('the painterly picture grows by whole device pixels and keeps its CSS width
   assert.deepEqual(fitPicture(1280, 1), { width: 640, height: 360, scale: 2 })
   assert.deepEqual(fitPicture(390, 3), { width: 582, height: 360, scale: 2 })
   assert.deepEqual(fitPicture(390, 2.625), { width: 504, height: 360, scale: 2 })
+  assert.deepEqual(fitPicture(641, 1), { width: 640, height: 360, scale: 1 }, 'one pixel more does not halve the scene')
   for (const ratio of [1, 1.25, 1.5, 1.75, 2, 2.625, 2.75, 3, 3.5]) {
     for (let room = 320; room <= 2560; room += 1) {
       const { width, scale } = fitPicture(room, ratio)
       const shown = (width * scale) / ratio
       const whole = Number.isInteger(scale) && Math.abs(shown - Math.round(shown)) < 1e-3
-      assert.ok(whole && width <= 704 && shown <= room, `${room} px at ${ratio}: ${width} x ${scale} is ${shown} px wide`)
+      const enough = width <= 704 && (width >= 460 || room * ratio < 640)
+      assert.ok(whole && enough && shown <= room, `${room} px at ${ratio}: ${width} x ${scale} is ${shown} px wide`)
     }
   }
+})
+
+test('a misspelt name, a missing number and an odd scene name are refused', () => {
+  const props = { crate: 'a crate', dog: 'a dog' }
+  assert.equal(lookUp(props, 'dog', 'prop'), 'a dog')
+  assert.throws(() => lookUp(props, 'dogs', 'prop'), { message: 'Unknown prop "dogs". Known: crate, dog' })
+  assert.throws(() => lookUp(props, 'constructor', 'prop'), { message: 'Unknown prop "constructor". Known: crate, dog' })
+  onlyKnown({ seg: 3 }, ['seg', 'rings'], 'option')
+  const message = 'Unknown option "ring". Known: seg, rings'
+  assert.throws(() => onlyKnown({ seg: 3, ring: 4 }, ['seg', 'rings'], 'option'), { message })
+  onlyNumbers([0, -1.5], 'A corner')
+  for (const wrong of [undefined, null, Number.NaN, '2']) {
+    assert.throws(() => onlyNumbers([0, wrong], 'A corner'), { message: `A corner: not a number in [0, ${wrong ?? ''}]` })
+  }
+  for (const name of ['lane', 'last-train', 'alley_2']) assert.match(name, SCENE_NAME)
+  for (const name of ['', '../lane', 'my lane', 'lane.js', '골목']) assert.doesNotMatch(name, SCENE_NAME)
 })
 
 test('a ground shape measures the same whether its outline repeats the first point or not', () => {
@@ -246,19 +276,19 @@ test('the painterly scene reference names every key, option, material, sprite, p
   const quoted = (text) => [...text.matchAll(/'(?<words>[^']+)'/g)].flatMap((m) => m.groups.words.split(' '))
   const named = (text, pattern) => [...text.matchAll(pattern)].map((m) => m.groups.name)
   const entry = /^ {2}(?<name>\w+)[(:]/gm
-  // A list written into the call itself: onlyKnown(o, ['texel', 'lift', 'e'], 'sign option')
+  // A list written into the call itself: onlyKnown(o, ['tint', 'sway'], 'card option')
   const inline = (file, kind) => quoted(engine(file).split(`], '${kind}')`)[0].split('onlyKnown(').at(-1))
   const known = {
     'Recipe keys': { 'recipe key': quoted(list('stage.js', 'KEYS')) },
     'Solid geometry': {
+      'kit call': named(list('kit.js', 'OPTIONS'), entry),
       'kit option': quoted(list('kit.js', 'OPTIONS')),
-      'sign option': inline('kit.js', 'sign option'),
       material: named(list('kit.js', 'MATERIALS'), entry),
     },
     'Plants and cards': {
       sprite: named(engine('flora.js'), /(?:s\.add\(|^ {4}\[)'(?<name>\w+)', -?\d/gm),
       'card option': inline('flora.js', 'card option'),
-      'plant option': ['PLANT', 'CROWN'].flatMap((name) => quoted(list('flora.js', name).split('\n')[0])),
+      'plant option': ['CROWN', 'TREE', 'PINE'].flatMap((name) => quoted(list('flora.js', name).split('\n')[0])),
     },
     Props: { prop: named(engine('props.js'), /^export (?:const|function) (?<name>\w+)/gm) },
     Figures: {

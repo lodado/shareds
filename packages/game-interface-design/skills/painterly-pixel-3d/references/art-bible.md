@@ -16,12 +16,15 @@ update it only through a gate decision, never silently during production.
 ## 2. Measure
 
 `scripts/measure.py reference.png --width 640` prints these rows, the two about characters with `--ids`, and
-`scripts/fit_palette.py --colours 8` the palette shares. Leave `--width` out for captures of your own scene: they are
-measured pixel by pixel. Record the reference value, the target and the tolerance.
+`scripts/fit_palette.py --colours 8` the palette shares. Run them with
+`uv run --no-project --with pillow --with numpy python`, or with any Python 3 that has Pillow and NumPy. Record the
+reference value, the target and the tolerance. For your own scene `check.mjs` prints the same rows, and `measure.py
+frame.png --ref reference.png` puts both side by side.
 
 | Metric                 | How it is computed                                                                                  | What it controls                       | Default target                             |
 | ---------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------ |
 | Luma percentiles       | p5, p25, p50, p75, p95 of Rec. 601 luma, 0–255                                                      | value structure, exposure, contrast    | reference ±12 for p5–p95                   |
+| Dark pixels            | share of pixels under luma 45                                                                       | readable shadows at night              | ≤ 25%                                      |
 | Saturation percentiles | p5, p50, p95 of HSV saturation                                                                      | colour intensity budget                | median ±0.05                               |
 | Local contrast         | mean of summed RGB difference between horizontal neighbours                                         | texture frequency, noise               | ≤ 1.3× reference                           |
 | Calm blocks            | share of 16 × 16 px blocks whose luma deviates by less than 12 (standard deviation)                 | rest areas, readability                | ≥ 25%, ≥ 20% if tiled roofs fill the frame |
@@ -37,7 +40,7 @@ resampled frame, every standing figure filled in a flat colour of its own, saved
 is not worth it, measure three figures with a ruler and take 18 as the only silhouette target.
 
 **Without a reference**, the worked frame with the closest light stands in for it: luma, saturation and local contrast keep
-their tolerances, and the silhouette step has to reach a median of 30, just under the lowest of the five. Luma follows the
+their tolerances, and the silhouette step has to reach a median of 30, just under the lowest of the six. Luma follows the
 value structure: when your scene holds much more sky, snow or darkness than the worked frame, write the shifted percentiles
 and the reason in the sheet of section 4 before look-dev starts, never after a failed gate.
 
@@ -46,10 +49,11 @@ and the reason in the sheet of section 4 before look-dev starts, never after a f
 | Overcast noon, farm road            | 78 / 102 / 120 / 137 / 157      | .11 / .34 / .39           | 29             | 37%         | 42                      |
 | Night, lit interior                 | 29 / 49 / 69 / 88 / 129         | .11 / .33 / .65           | 26             | 30%         | 33                      |
 | Neon rain, shop street              | 32 / 47 / 58 / 100 / 188        | .08 / .48 / .69           | 23             | 36%         | 72                      |
-| Dawn mist, lake camp                | 66 / 108 / 125 / 145 / 194      | .17 / .31 / .62           | 21             | 43%         | 32                      |
-| Snowy dusk, courtyard of old houses | 26 / 62 / 111 / 171 / 184       | .19 / .33 / .70           | 37             | 20%         | 58                      |
+| Dawn mist, lake camp                | 66 / 108 / 124 / 145 / 194      | .17 / .31 / .62           | 22             | 40%         | 33                      |
+| Snowy dusk, courtyard of old houses | 26 / 62 / 111 / 171 / 184       | .19 / .33 / .70           | 37             | 20%         | 55                      |
+| Hall without windows, night station | 25 / 48 / 74 / 110 / 181        | .06 / .36 / .58           | 20             | 33%         | 72                      |
 
-The starter draws the third one: `node scripts/shot.mjs rainy-alley --view final,ids` gives a frame to lay beside yours.
+The starter draws the third one: `node scripts/check.mjs rainy-alley` gives its sheets to lay beside yours.
 
 ## 3. Estimate the camera
 

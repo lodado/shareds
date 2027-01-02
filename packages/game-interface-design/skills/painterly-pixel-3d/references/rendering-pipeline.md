@@ -93,7 +93,7 @@ of the scale: crop on a narrow screen, extend to 704 px on a wide one. In a brow
 makes this size a whole number, because a browser that lays out in CSS pixels rounds a fractional one.
 
 Prove it with `scripts/check_upscale.py`; one column that is a pixel too wide is hard to see. Take the screenshot
-from a browser started at that scale factor (`--force-device-scale-factor`, which `starter/scripts/page.mjs`
+from a browser started at that scale factor (`--force-device-scale-factor`, which `scripts/page.mjs`
 does). An emulated pixel ratio is laid out differently and shows seams that no device has: at 2.625 the same
 page measured 65% emulated and 100% at the real scale factor.
 

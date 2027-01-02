@@ -158,10 +158,10 @@ function human(o) {
     if (o.long) k.rbox(0, 0.03, -0.09, 0.22, 0.28, 0.1, 0.045, hair)
     if (o.bun) k.sphere(0, 0.1, -0.15, 0.058, hair)
     if (o.cap) {
-      k.sphere(0, 0.175, -0.01, [0.138, 0.12, 0.138], o.cap, { seg: 12, rings: 5, to: 0.5 })
+      k.sphere(0, 0.172, -0.02, [0.14, 0.135, 0.145], o.cap, { seg: 12, rings: 5, to: 0.5 }) // covers the hair
       k.rbox(0, 0.185, 0.14, 0.17, 0.025, 0.13, 0.012, o.cap)
     }
-    if (o.beanie) k.sphere(0, 0.17, -0.01, [0.14, 0.15, 0.14], o.beanie, { seg: 12, rings: 6, to: 0.55, m: 'cloth' })
+    if (o.beanie) k.sphere(0, 0.17, -0.02, [0.14, 0.15, 0.145], o.beanie, { seg: 12, rings: 6, to: 0.55, m: 'cloth' })
   })
   both(k, 'arm', () => k.limb([0, -0.01, 0], [0, -0.25, 0], 0.066, 0.055, top, { m: 'cloth' }))
   both(k, 'fore', () => {
@@ -178,8 +178,8 @@ function human(o) {
 
 export const TOOLS = {
   hoe(k) {
-    k.limb([0, -0.55, 0.05], [0, 0.72, -0.06], 0.019, 0.019, '#a27a4c')
-    k.box(0, -0.6, 0.13, 0.17, 0.035, 0.17, '#9aa4ae')
+    k.limb([0, -0.8, 0.07], [0, 0.47, -0.04], 0.019, 0.019, '#a27a4c')
+    k.box(0, -0.85, 0.15, 0.17, 0.035, 0.17, '#9aa4ae')
   },
   can(k) {
     k.cyl(0, -0.3, 0, 0.1, 0.1, 0.2, '#4f8f86', { bottom: true })
@@ -201,8 +201,8 @@ export const TOOLS = {
     k.limb([0, 0, 0], [0, 0.62, 0.24], 0.018, 0.042, '#b98b5b')
   },
   broom(k) {
-    k.limb([0, 0.55, -0.1], [0, -0.42, 0.06], 0.017, 0.017, '#b08a58')
-    k.cyl(0, -0.72, 0.08, 0.14, 0.035, 0.32, '#c9a468', { m: 'thatch', seg: 8 })
+    k.limb([0, 0.45, -0.05], [0, -0.64, 0.05], 0.017, 0.017, '#b08a58')
+    k.cyl(0, -0.94, 0.06, 0.14, 0.035, 0.32, '#c9a468', { m: 'thatch', seg: 8 })
   },
   umbrella(k) {
     k.limb([0, -0.1, 0], [0, 0.98, 0], 0.013, 0.013, '#40434f')
@@ -330,7 +330,7 @@ export const POSES = {
     foreR: [-0.55, 0, 0.3],
     armL: [-1.05, 0, -0.35],
     foreL: [-0.75, 0, -0.45],
-    toolR: [0.62, 0, 0.3 + 0.4 * Math.sin(p)],
+    toolR: [1, 0, 0.1 * Math.sin(p) - 0.2], // 0.95 m below the hand stays on the floor through the whole stroke
     head: [0.15, 0, 0],
     thighL: [-0.28, 0, 0.06],
     shinL: [0.22, 0, 0],

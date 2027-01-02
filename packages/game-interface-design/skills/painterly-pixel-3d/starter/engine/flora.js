@@ -464,16 +464,18 @@ const jitter = (c, r, k = 0.05) => {
 
 const radii = (blob) => (Array.isArray(blob.r) ? blob.r : [blob.r, blob.r, blob.r])
 
-const PLANT = 'h w color inner bark sprite'.split(' ')
-const CROWN = [...PLANT, ...'trunk blobs hollow density accent accentP jitter sway'.split(' ')]
+const CROWN = 'color inner sprite hollow density accent accentP jitter sway'.split(' ') // and of a bush
+const TREE = [...CROWN, ...'h w bark trunk blobs'.split(' ')]
+const PINE = 'h w color inner bark sprite'.split(' ')
 
 // Leaf cards on a cluster of ellipsoids { c: centre, r: radius or [rx, ry, rz] }, over a dark inner volume.
 // Normals come from the whole crown, so light reads as volume, not noise.
 export function crown(cards, kit, blobs, o = {}) {
-  onlyKnown(o, CROWN, 'plant option')
+  onlyKnown(o, CROWN, 'crown or bush option')
   const r = cards.r
   const base = hex(o.color ?? '#6d8a4a')
   const inner = hex(o.inner ?? '#36482f')
+  const accentP = o.accent ? o.accentP ?? 0.25 : 0
   const middle = blobs.reduce((s, b) => s.map((v, i) => v + b.c[i] / blobs.length), [0, 0, 0])
   const buried = (p, own) =>
     blobs.some((b) => b !== own && Math.hypot(...p.map((v, k) => (v - b.c[k]) / radii(b)[k])) < 0.82)
@@ -482,7 +484,7 @@ export function crown(cards, kit, blobs, o = {}) {
     const l = Math.hypot(...out) || 1
     cards.add(o.sprite ?? 'leaf', ...p, {
       n: [out[0] / l, out[1] / l + 0.12, out[2] / l],
-      tint: jitter(r() < (o.accentP ?? 0) ? hex(o.accent) : base, r, o.jitter ?? 0.06),
+      tint: jitter(r() < accentP ? hex(o.accent) : base, r, o.jitter ?? 0.06),
       pivot: 0.5,
       sway: o.sway ?? 0.8,
     })
@@ -506,18 +508,15 @@ export function crown(cards, kit, blobs, o = {}) {
 
 // Broadleaf tree: trunk, limbs and a crown of several blobs. h height and w crown radius, in metres.
 export function tree(cards, kit, x, y, z, o = {}) {
-  onlyKnown(o, CROWN, 'plant option')
+  onlyKnown(o, TREE, 'tree option')
+  const { h = 5, w = 1.7, bark = '#5f4d42', trunk = 0.42, blobs: n = 6, ...leaves } = o
   const r = cards.r
-  const h = o.h ?? 5
-  const w = o.w ?? 1.7
-  const bark = o.bark ?? '#5f4d42'
-  const th = h * (o.trunk ?? 0.42)
+  const th = h * trunk
   const lean = [r.range(-0.2, 0.2), r.range(-0.2, 0.2)]
   const mid = [x + lean[0], y + th * 0.55, z + lean[1]]
   const top = [x + lean[0] * 1.6, y + th, z + lean[1] * 1.6]
   kit.limb([x, y - 0.1, z], mid, h * 0.045 + 0.03, h * 0.036, bark, { m: 'bark' })
   kit.limb(mid, top, h * 0.036, h * 0.028, bark, { m: 'bark' })
-  const n = o.blobs ?? 6
   const blobs = [{ c: [top[0], y + h - w * 0.72, top[2]], r: [w * 0.72, w * 0.66, w * 0.72] }]
   for (let i = 0; i < n; i++) {
     const a = (i / n) * TAU + r() * 0.6
@@ -534,13 +533,13 @@ export function tree(cards, kit, x, y, z, o = {}) {
       { m: 'bark', seg: 6 },
     )
   }
-  crown(cards, kit, blobs, o)
+  crown(cards, kit, blobs, leaves)
   return blobs
 }
 
 // Conifer: tiers of boughs round a dark cone. sprite 'snowpine' puts snow on them.
 export function pine(cards, kit, x, y, z, o = {}) {
-  onlyKnown(o, PLANT, 'pine option')
+  onlyKnown(o, PINE, 'pine option')
   const r = cards.r
   const h = o.h ?? 6
   const w = o.w ?? 1.5

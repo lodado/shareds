@@ -564,8 +564,9 @@ void main() {
   float ao = 1.;
   if (!fol) {
     float s = 0.;
+    ivec2 last = textureSize(gd, 0) - 1;
     for (int i = 0; i < 18; i++) {
-      ivec2 q = p + K[i];
+      ivec2 q = clamp(p + K[i], ivec2(0), last);
       vec3 v = wAt(q, zAt(q)) - P;
       float l = length(v) + 1e-4;
       s += max(dot(v, N) / l - .12, 0.) * smoothstep(.9, .05, l);
@@ -609,7 +610,9 @@ void main() {
   }
   float fh = exp(-max(P.y - uFogP.y, 0.) * 1.1), far = smoothstep(0., 1., (dot(P - uT, uD) + uFogP.z) / 26.);
   float fn = .55 + .45 * vn(P.xz * .16 + vec2(uTime * .05, 0.));
-  float air = uFogP.w * smoothstep(1., 9.5, dot(P - uT, uD));
+  // depth alone would draw a ruler-straight line across level ground at every step
+  float drift = (vn(vec2(P.x + P.y * .6, P.z - P.y * .6) * .45) - .5) * 2.6 + brush * .5;
+  float air = uFogP.w * smoothstep(1., 9.5, dot(P - uT, uD) + drift);
   float fg = 1. - (1. - clamp(uFogP.x * fh * fn * far, 0., 1.)) * (1. - air);
   fg = floor(sqrt(fg) * 14. + .5) / 14.;  // steps of the root look even, also on a dark wall
   c = mix(c, uFog, fg * fg * (1. - min(a.a, 1.) * .6));

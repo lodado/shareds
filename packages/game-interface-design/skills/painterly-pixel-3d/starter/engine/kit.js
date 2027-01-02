@@ -14,11 +14,27 @@ import {
 import { lookUp, onlyKnown, onlyNumbers } from './check.js'
 import { hex, TAU } from './math.js'
 
-// Options any primitive may carry: m material, e emissive, g gloss, s pattern seed, and the shape's own ones.
-const OPTIONS = (
-  'm e g s skip top topM seg rings from to facet phase open bottom flat ' +
-  'edge color colors size moss sx sz squash n uv'
-).split(' ')
+// The options of each call. One that belongs to another call would do nothing, so it stops the build.
+const EVERY = 'm e g s' // material, emissive, gloss, pattern seed
+const OPTIONS = {
+  quad: 'n uv',
+  box: 'skip top topM',
+  rbox: 'seg rings',
+  cyl: 'seg phase top open bottom facet',
+  sphere: 'seg rings from to facet',
+  limb: 'seg facet flat',
+  extrude: 'edge',
+  edge: 'color',
+  sweep: 'colors',
+  patch: 'size',
+  rock: 'moss sx sz squash',
+  sign: 'texel lift e',
+}
+
+const check = (call, o) => {
+  const own = OPTIONS[call].split(' ')
+  onlyKnown(o, call === 'sign' ? own : [...EVERY.split(' '), ...own], `${call}() option`)
+}
 
 // Pattern numbers in the shader's MESH_FS pass.
 export const MATERIALS = {
@@ -95,15 +111,16 @@ export class Kit {
     this.bones.push(this.bone)
   }
 
-  spec(o = {}) {
-    onlyKnown(o, OPTIONS, 'kit option')
+  // What the vertices of one call carry: pattern, emissive, gloss and seed.
+  spec(call, o) {
+    check(call, o)
     return [lookUp(MATERIALS, o.m ?? 'flat', 'material'), o.e ?? 0, o.g ?? 0, o.s ?? this.rnd()]
   }
 
   quad(a, b, c, d, color, o = {}) {
     const col = typeof color === 'string' ? hex(color) : color
     const n = o.n ?? unit(cross(sub(b, a), sub(d, a)))
-    const m = o.spec ?? this.spec(o)
+    const m = o.spec ?? this.spec('quad', o) // the other calls bring theirs
     const w = Math.hypot(...sub(b, a))
     const h = Math.hypot(...sub(d, a))
     const u = o.uv ?? [
@@ -127,7 +144,7 @@ export class Kit {
   // Centre x, z and bottom y. Skip faces with o.skip, e.g. 'b' bottom, 't' top, 'n' -z, 's' +z, 'w' -x, 'e' +x.
   box(x, y, z, w, h, d, color, o = {}) {
     const [x0, x1, y0, y1, z0, z1] = [x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2]
-    const sp = this.spec(o)
+    const sp = this.spec('box', o)
     const k = o.skip ?? 'b'
     const top = o.top ?? color
     const P = { ...o, spec: sp }
@@ -189,7 +206,7 @@ export class Kit {
   // Surface of revolution between two radii, optional caps. Axis is local y.
   cyl(x, y, z, r0, r1, h, color, o = {}) {
     const seg = o.seg ?? 10
-    const sp = this.spec(o)
+    const sp = this.spec('cyl', o)
     const col = typeof color === 'string' ? hex(color) : color
     const top = o.top ? hex(o.top) : col
     const slope = (r0 - r1) / (h || 1)
@@ -234,7 +251,7 @@ export class Kit {
   sphere(x, y, z, r, color, o = {}) {
     const R = Array.isArray(r) ? r : [r, r, r]
     const [su, sv] = [o.seg ?? 10, o.rings ?? 6]
-    const sp = this.spec(o)
+    const sp = this.spec('sphere', o)
     const col = typeof color === 'string' ? hex(color) : color
     const v0 = o.from ?? 0
     const v1 = o.to ?? 1
@@ -261,17 +278,19 @@ export class Kit {
 
   // Tapered capsule from a to b: limbs, branches, pipes.
   limb(a, b, r0, r1, color, o = {}) {
+    check('limb', o)
+    const { flat, ...rest } = o
     const d = sub(b, a)
     const len = Math.hypot(...d) || 1e-5
     const up = new Vector3(0, 1, 0)
     const q = new Quaternion().setFromUnitVectors(up, new Vector3(...d).normalize())
     this.stack.push(this.M.clone())
     this.M.multiply(new Matrix4().compose(new Vector3(...a), q, new Vector3(1, 1, 1)))
-    const spec = { ...o, seg: o.seg ?? 8 }
-    this.cyl(0, 0, 0, r0, r1, len, color, { ...spec, open: true })
-    if (!o.flat) {
-      this.sphere(0, 0, 0, r0, color, { ...spec, rings: 3, from: 0.5, to: 1 })
-      this.sphere(0, len, 0, r1, color, { ...spec, rings: 3, from: 0, to: 0.5 })
+    const shape = { ...rest, seg: o.seg ?? 8 }
+    this.cyl(0, 0, 0, r0, r1, len, color, { ...shape, open: true })
+    if (!flat) {
+      this.sphere(0, 0, 0, r0, color, { ...shape, rings: 3, from: 0.5, to: 1 })
+      this.sphere(0, len, 0, r1, color, { ...shape, rings: 3, from: 0, to: 0.5 })
     }
     this.M = this.stack.pop()
     return this
@@ -280,7 +299,7 @@ export class Kit {
   // Rounded box centred at x, y, z.
   rbox(x, y, z, w, h, d, r, color, o = {}) {
     const [su, sv] = [o.seg ?? 16, o.rings ?? 8]
-    const sp = this.spec(o)
+    const sp = this.spec('rbox', o)
     const col = typeof color === 'string' ? hex(color) : color
     const half = [w / 2 - r, h / 2 - r, d / 2 - r]
     const dir = (i, j) => {
@@ -307,7 +326,7 @@ export class Kit {
 
   // Polygon in the xy plane pushed along z. o.edge(p, q) may return { color, m, e, g } for the side between p and q.
   extrude(poly, depth, color, o = {}) {
-    const sp = this.spec(o)
+    const sp = this.spec('extrude', o)
     const col = typeof color === 'string' ? hex(color) : color
     const z0 = -depth / 2
     const z1 = depth / 2
@@ -330,7 +349,7 @@ export class Kit {
       const n = unit([q[1] - p[1], p[0] - q[0], 0])
       this.quad([p[0], p[1], z1], [p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], e.color ?? col, {
         n,
-        spec: e.color || e.m ? this.spec(e) : sp,
+        spec: Object.keys(e).length > 0 ? this.spec('edge', e) : sp,
         uv: [
           [z1, 0],
           [z0, 0],
@@ -344,7 +363,7 @@ export class Kit {
 
   // Section of [lateral, height] points swept along a path of [x, y, z]; rails, kerbs, pipes.
   sweep(path, section, color, o = {}) {
-    const sp = this.spec(o)
+    const sp = this.spec('sweep', o)
     const frame = path.map((p, i) => {
       const a = path[Math.max(0, i - 1)]
       const b = path[Math.min(path.length - 1, i + 1)]
@@ -378,7 +397,7 @@ export class Kit {
 
   // Parametric patch fn(u, v) -> [x, y, z], uv given in metres by o.size.
   patch(fn, nu, nv, color, o = {}) {
-    const sp = this.spec(o)
+    const sp = this.spec('patch', o)
     const [sx, sy] = o.size ?? [1, 1]
     for (let j = 0; j < nv; j++) {
       for (let i = 0; i < nu; i++) {
@@ -402,7 +421,7 @@ export class Kit {
   // the one colour of '#'; '.' stays empty.
   // opt: texel [width, height] in metres, lift off the wall in metres, e emissive.
   sign(rows, o, right, up, colors, opt = {}) {
-    onlyKnown(opt, ['texel', 'lift', 'e'], 'sign option')
+    check('sign', opt)
     const inks = typeof colors === 'string' ? { '#': colors } : colors
     const [tw, th] = opt.texel ?? [1 / 24, 1 / 29.394]
     const n = cross(right, up)
@@ -427,7 +446,7 @@ export class Kit {
   rock(x, y, z, r, color, o = {}) {
     const g = new IcosahedronGeometry(1, 1)
     const p = g.attributes.position
-    const sp = this.spec({ m: 'rock', ...o })
+    const sp = this.spec('rock', { m: 'rock', ...o })
     const base = typeof color === 'string' ? hex(color) : color
     const moss = o.moss ? hex(o.moss) : null
     const s0 = Math.floor(this.rnd() * 1000)

@@ -46,6 +46,7 @@ function findChrome() {
   const cached = CACHES.filter((dir) => dir && existsSync(dir)).flatMap((dir) =>
     readdirSync(dir)
       .filter((entry) => entry.startsWith('chromium-'))
+      .toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true })) // the newest first
       .flatMap((entry) => IN_CACHE.map((file) => path.join(dir, entry, file))),
   )
   const found = (CHROME_PATH ? [CHROME_PATH] : [...INSTALLED, ...cached]).find((file) => existsSync(file))
@@ -61,6 +62,9 @@ function flags(profile, { ratio, software, webgl }) {
     `--user-data-dir=${profile}`,
     `--force-device-scale-factor=${ratio}`,
     '--disable-features=MacAppCodeSignClone', // the copy macOS Chrome starts from now and then fails to load
+    // A Chromium that macOS or Linux does not know yet asks for the key store, and waits for the answer for ever.
+    '--use-mock-keychain',
+    '--password-store=basic',
     '--no-first-run',
     '--no-default-browser-check',
     '--hide-scrollbars',

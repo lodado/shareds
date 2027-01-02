@@ -130,7 +130,7 @@ h1 {
   align-items: center;
   gap: 12px;
 }
-.turn output {
+.degrees {
   width: 4ch;
   text-align: right;
   font-variant-numeric: tabular-nums;

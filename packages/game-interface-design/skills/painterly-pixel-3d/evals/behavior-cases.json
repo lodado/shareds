@@ -8,9 +8,9 @@
       "must": [
         "copy the starter and write one recipe file instead of a new renderer",
         "write the art bible targets as numbers before the blockout",
-        "run the path audit until it reports 0 problems",
-        "fit the palette from frames shot with the palette off",
-        "look at enlarged crops of every figure and sign, not only at the measurements",
+        "run check.mjs after every round of changes until nothing fails",
+        "fit the palette with palette.mjs once the light is settled, and again after any change of light or colour",
+        "look at both sheets of the check and at enlarged crops of every sign, not only at the measurements",
         "report LOOK and FUNCTION apart, with the command and value of each check"
       ]
     },

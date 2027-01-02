@@ -61,8 +61,9 @@ TARGET_DIR: ./my-game
 
 `painterly-pixel-3d`는 렌더러와 소품·식물·사람을 스타터에 담았다. 새 장면은 설정, 바닥 그림, 배치를 적은 파일 하나다.
 `skills/painterly-pixel-3d/starter/`를 복사해 `npm ci`를 실행하고, `node scripts/catalogue.mjs`가 이름을 붙여 그려 주는 재질·소품·포즈 그림에서 쓸 것을 고른다.
-`node scripts/shot.mjs rainy-alley`로 640×360 프레임을 뽑고, `node scripts/audit.mjs`로 걷는 사람이 벽·수풀·다른 사람을 뚫는지 검사한다.
-수치가 기준에 맞아도 예쁘다는 증거는 아니므로 확대한 그림을 눈으로 본다.
+`node scripts/check.mjs <장면>` 하나가 사람이 벽·수풀·다른 사람을 뚫는지, 인물이 배경에서 분리되는지, 어둠·잡티·색 수가 기준 안인지, 같은 장면이 같은 그림으로 나오는지 판정하고 눈으로 볼 그림 두 장을 만든다.
+`node scripts/palette.mjs <장면>`은 장면에 맞는 팔레트를 뽑아 파일로 쓴다.
+수치가 기준에 맞아도 예쁘다는 증거는 아니므로 그 두 장을 눈으로 본다.
 휴대폰 실기기, Firefox·Safari, 30분 넘는 재생, Unity·Unreal·Godot 대응은 확인하지 않았다.
 
 ## 요청 예시
@@ -196,8 +197,8 @@ game-interface-design/
     painterly-pixel-3d/
       SKILL.md
       references/                           아트 바이블, 에셋 제작, 라이팅·그레이딩, 렌더링 파이프라인, 장면 쓰는 법, QA
-      scripts/                              measure.py(프레임 수치), fit_palette.py(팔레트), check_upscale.py(정수배 확대 검사)
-      starter/                              렌더러, 비 오는 골목 장면, 뷰어, 캡처와 동선 검사 (자체 package.json)
+      starter/                              렌더러, 비 오는 골목 장면, 뷰어 (자체 package.json)
+      starter/scripts/                      check.mjs(전체 검사), palette.mjs(팔레트), shot.mjs(캡처), measure.py(프레임 수치) 등
       agents/openai.yaml
       evals/behavior-cases.json             행동 기대값 (미실행 루브릭)
     sprite-stacking/

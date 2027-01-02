@@ -80,6 +80,14 @@ function quads(attributes, count) {
   return geometry
 }
 
+// A mistake in the GLSL of a recipe stops the scene and names the line, instead of a message in the console alone.
+function stopOnShaderError(gl, program, ...shaders) {
+  const broken = shaders.find((shader) => !gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+  const [first] = (broken ? gl.getShaderInfoLog(broken) : gl.getProgramInfoLog(program)).split('\n')
+  const line = broken && gl.getShaderSource(broken).split('\n')[/^ERROR: \d+:(?<row>\d+)/.exec(first)?.groups.row - 1]
+  throw new Error(`A shader does not compile. ${first}, in the line: ${line?.trim() ?? 'unknown'}`)
+}
+
 class Engine {
   constructor(shader) {
     this.shader = shader
@@ -91,6 +99,7 @@ class Engine {
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     })
+    this.renderer.debug.onShaderError = stopOnShaderError
     const gl = this.renderer.getContext()
     const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
     this.lightType = float ? HalfFloatType : UnsignedByteType

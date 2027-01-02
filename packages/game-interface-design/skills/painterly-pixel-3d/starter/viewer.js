@@ -6,14 +6,15 @@ import { fitPicture } from './engine/fit.js'
 const STEP = 1 / 12 // seconds
 const LIMIT = 30 // degrees to either side
 const SWEEP = 75 // degrees for a drag across the whole picture
-const RETRIES = 3 // after the browser took the WebGL context away
+const RETRIES = 3 // in a row, after the browser took the WebGL context away
+const MINUTE = 60_000 // milliseconds of peace after which the count starts again
 
 const main = document.querySelector('main')
 const box = document.querySelector('.stage')
 const note = document.querySelector('.note')
 const layers = document.querySelector('.layers')
 const angle = document.querySelector('.turn input')
-const degrees = document.querySelector('.turn output')
+const degrees = document.querySelector('.degrees')
 const play = document.querySelector('.play')
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const scene = new URLSearchParams(location.search).get('scene') ?? 'rainy-alley'
@@ -29,6 +30,7 @@ const state = {
   last: 0,
   raf: 0,
   lost: 0,
+  lostAt: -MINUTE,
 }
 
 // ---- size -------------------------------------------------------------------
@@ -118,7 +120,8 @@ async function start() {
   const engine = await createEngine()
   engine.canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault()
-    state.lost += 1
+    state.lost = event.timeStamp - state.lostAt < MINUTE ? state.lost + 1 : 1
+    state.lostAt = event.timeStamp
     const again = state.lost <= RETRIES
     stop(`The graphics context was lost. ${again ? 'Starting again.' : 'Reload the page to try again.'}`)
     if (again) setTimeout(run, 1000 * state.lost)
@@ -148,14 +151,15 @@ function turnTo(value) {
 
 let grab = null
 box.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || !state.view) return
+  if (event.button !== 0 || !event.isPrimary || !state.view) return // a second finger does not turn it
   grab = { x: event.clientX, turn: state.turn }
   box.setPointerCapture(event.pointerId)
 })
 box.addEventListener('pointermove', (event) => {
-  if (grab) turnTo(grab.turn - ((event.clientX - grab.x) / box.clientWidth) * SWEEP)
+  if (grab && event.isPrimary) turnTo(grab.turn - ((event.clientX - grab.x) / box.clientWidth) * SWEEP)
 })
-const release = () => {
+const release = (event) => {
+  if (!event.isPrimary) return
   if (grab && Math.abs(state.turn) < 2) turnTo(0) // let go near the middle, and the view is straight again
   grab = null
 }
