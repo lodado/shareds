@@ -5,26 +5,26 @@ a GPU and a software renderer, draw a few per cent of the pixels differently; co
 
 ## Checklist
 
-| Check            | Method                                                                                                          | Pass                                           |
-| ---------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Integer upscale  | `starter/scripts/page.mjs`, then `check_upscale.py`, once per supported pixel ratio, at the real scale factor   | 100% of blocks uniform                         |
-| Character height | `measure.py --ids`, standing adults that nothing covers and that hold nothing above the head                    | 40–56 px                                       |
-| Silhouette step  | `measure.py --ids`, every character in the hero frame                                                           | ≥ 18, median ≥ reference                       |
-| Calm blocks      | `measure.py`                                                                                                    | ≥ 25%, or 20% under tiled roofs                |
-| Orphan pixels    | `measure.py`                                                                                                    | ≤ 1%                                           |
-| Colour count     | `measure.py`, unique colours in the final frame                                                                 | ≤ 96                                           |
-| Value match      | luma percentiles against the calibration frame, benchmark scene only                                            | ±12 for p5–p95                                 |
-| Side by side     | crops of the same size at 4–5×, build beside reference                                                          | reviewed: grass, hard surface, character, edge |
-| Turntable        | `shot.mjs --turn=-30,-20,-10,0,10,20,30`                                                                        | no gaps, no holes, no swimming texture         |
-| Animation loop   | one full loop at the shipping frame rate, or `shot.mjs --t 0,5,10,15`                                           | no clipping, sliding or covered heroes         |
-| Clipping         | `starter/scripts/audit.mjs`: samples every path over the whole loop against walls, foliage and other characters | 0 contacts, loop ends out of frame             |
-| Render layers    | `shot.mjs --view geometry,albedo,lighting,depth`; judge `lighting` on dry ground, water and fog distort it      | each layer reads by itself                     |
-| Aspect ratios    | narrowest and widest supported frame                                                                            | no empty terrain, focal point inside           |
-| Reproducibility  | render the same recipe in two fresh sessions on the same GPU and compare                                        | 0 different pixels                             |
-| Frame time       | `shot.mjs --bench` or the engine profiler: average of at least 40 frames after warm-up on the target device     | within budget                                  |
-| Errors           | console and GPU validation output                                                                               | 0                                              |
-| Fallback         | `page.mjs --no-webgl`; then lose the context by hand with the `WEBGL_lose_context` extension                    | saved frame and the reason shown, page usable  |
-| Reduced motion   | `page.mjs --calm`; then the controls by hand with the system setting on                                         | static frame, controls still work              |
+| Check            | Method                                                                                                        | Pass                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Integer upscale  | `starter/scripts/page.mjs`, then `check_upscale.py`, once per supported pixel ratio, at the real scale factor | 100% of blocks uniform                         |
+| Character height | `measure.py --ids`, standing adults that nothing covers and that hold nothing above the head                  | 40–56 px                                       |
+| Silhouette step  | `measure.py --ids`, every character in the hero frame                                                         | ≥ 18, median ≥ reference                       |
+| Calm blocks      | `measure.py`                                                                                                  | ≥ 25%, ≥ 20% if tiled roofs fill the frame     |
+| Orphan pixels    | `measure.py`                                                                                                  | ≤ 1%                                           |
+| Colour count     | `measure.py`, unique colours in the final frame                                                               | ≤ 96                                           |
+| Value match      | luma percentiles against the calibration frame, benchmark scene only                                          | ±12 for p5–p95                                 |
+| Side by side     | crops of the same size at 4–5×, build beside reference                                                        | reviewed: grass, hard surface, character, edge |
+| Turntable        | `shot.mjs --turn=-30,-20,-10,0,10,20,30`                                                                      | no gaps, no holes, no swimming texture         |
+| Animation loop   | one full loop at the shipping frame rate, or `shot.mjs --t 0,5,10,15`                                         | no clipping, sliding or covered heroes         |
+| Clipping         | `starter/scripts/audit.mjs`: every path for one round against walls, glass and plants, every pair for an hour | 0 problems                                     |
+| Render layers    | `shot.mjs --view geometry,albedo,lighting,depth`; judge `lighting` on dry ground, water and fog distort it    | each layer reads by itself                     |
+| Aspect ratios    | narrowest and widest supported frame                                                                          | no empty terrain, focal point inside           |
+| Reproducibility  | render the same recipe in two fresh sessions on the same GPU and compare                                      | 0 different pixels                             |
+| Frame time       | `shot.mjs --bench` or the engine profiler: average of at least 40 frames after warm-up on the target device   | within budget                                  |
+| Errors           | console and GPU validation output                                                                             | 0                                              |
+| Fallback         | `page.mjs --no-webgl`; then lose the context by hand with the `WEBGL_lose_context` extension                  | saved frame and the reason shown, page usable  |
+| Reduced motion   | `page.mjs --calm`; then the controls by hand with the system setting on                                       | static frame, controls still work              |
 
 ## Self-review passes
 

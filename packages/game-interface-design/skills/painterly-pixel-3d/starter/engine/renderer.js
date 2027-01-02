@@ -369,7 +369,7 @@ export class View {
   // The full-screen passes and everything a recipe sets on them.
   addPasses() {
     const { engine, recipe, shared } = this
-    const { sun, fog = {}, wet = {}, rays = {} } = recipe
+    const { sun, fog = {}, wet = {}, rays = { k: 0 } } = recipe
     const post = {
       bloom: 0,
       threshold: 0.9,
@@ -394,7 +394,7 @@ export class View {
       uFog: u(light(fog.color ?? '#8899aa', fog.k)),
       uFogP: u(new Vector4(fog.density ?? 0, fog.height ?? 0, fog.start ?? 6, fog.air ?? 0)),
       uBack: u(light(recipe.back ?? '#101418')),
-      uRay: u(new Vector4(rays.k ?? 0, rays.len ?? 10, rays.top ?? 8, 0)),
+      uRay: u(new Vector4(rays.k ?? 0.1, rays.len ?? 10, rays.top ?? 8, 0)),
       uRayCol: u(light(rays.color ?? '#ffffff')),
       uNL: u(0),
       uLP: slots(),
@@ -409,7 +409,7 @@ export class View {
       uMir: u(null),
       uMirZ: u(null),
       uSkyRef: u(light(wet.sky ?? '#000000')),
-      uWet: u(new Vector4(wet.k ?? 0, wet.blur ?? 0, wet.ripple ?? 0, wet.plane ?? 0)),
+      uWet: u(new Vector4(wet.k ?? 1, wet.blur ?? 0, wet.ripple ?? 0, wet.plane ?? 0)),
     })
     this.blur = engine.material('QUAD_VS', 'BLUR_FS', { ...shared, uTex: u(null), uDir: u(new Vector2()), uThr: u(0) })
     const cube = recipe.palette && paletteCube(recipe.palette)
@@ -455,7 +455,8 @@ export class View {
       1,
     )
     const sun = uSun.value
-    const sunRight = uLR.value.set(sun.z, 0, -sun.x).normalize()
+    const overhead = Math.hypot(sun.x, sun.z) < 1e-4 // no direction to take the shadow map's sideways axis from
+    const sunRight = uLR.value.set(overhead ? 1 : sun.z, 0, overhead ? 0 : -sun.x).normalize()
     const sunUp = uLU.value.copy(sun).cross(sunRight).normalize()
     const fit = 1 / (cam.half * 1.12)
     const sunRow = (v, scale) => [v.x * scale, v.y * scale, v.z * scale, 0]

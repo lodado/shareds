@@ -11,7 +11,7 @@ import {
   Vector2,
   Vector3,
 } from 'three'
-import { lookUp, onlyKnown } from './check.js'
+import { lookUp, onlyKnown, onlyNumbers } from './check.js'
 import { hex, TAU } from './math.js'
 
 // Options any primitive may carry: m material, e emissive, g gloss, s pattern seed, and the shape's own ones.
@@ -83,8 +83,9 @@ export class Kit {
     return this.seed / 2147483647
   }
 
-  vert(p, n, c, u, m) {
-    const v = new Vector3(...p).applyMatrix4(this.M)
+  vert([x, y, z], n, c, u, m) {
+    onlyNumbers([x, y, z], 'A corner of a shape')
+    const v = new Vector3(x, y, z).applyMatrix4(this.M)
     const k = new Vector3(...n).transformDirection(this.M)
     this.pos.push(v.x, v.y, v.z)
     this.nrm.push(k.x, k.y, k.z)
@@ -397,10 +398,12 @@ export class Kit {
   }
 
   // Pixel lettering and pictograms: one character of rows is one texel, runs are merged into strips.
-  // o is the top-left corner, right and up are unit vectors on the wall, pal gives each character its colour.
+  // o is the top-left corner, right and up are unit vectors on the wall. colors gives each character its colour, or is
+  // the one colour of '#'; '.' stays empty.
   // opt: texel [width, height] in metres, lift off the wall in metres, e emissive.
-  sign(rows, o, right, up, pal, opt = {}) {
+  sign(rows, o, right, up, colors, opt = {}) {
     onlyKnown(opt, ['texel', 'lift', 'e'], 'sign option')
+    const inks = typeof colors === 'string' ? { '#': colors } : colors
     const [tw, th] = opt.texel ?? [1 / 24, 1 / 29.394]
     const n = cross(right, up)
     const at = (i, j) => o.map((v, k) => v + right[k] * i * tw - up[k] * j * th + n[k] * (opt.lift ?? 0.02))
@@ -410,8 +413,10 @@ export class Kit {
         const ch = row[i]
         let e = i + 1
         while (e < row.length && row[e] === ch) e++
-        const c = pal[ch]
-        if (c) this.quad(at(i, j + 1), at(e, j + 1), at(e, j), at(i, j), c, { e: opt.e ?? 0, n, m: 'flat' })
+        if (ch !== '.') {
+          const ink = lookUp(inks, ch, 'sign character')
+          this.quad(at(i, j + 1), at(e, j + 1), at(e, j), at(i, j), ink, { e: opt.e ?? 0, n, m: 'flat' })
+        }
         i = e
       }
     })

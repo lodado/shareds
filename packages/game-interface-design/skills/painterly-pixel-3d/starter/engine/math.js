@@ -108,7 +108,7 @@ export function polySdf(poly, x, z) {
     const [bx, bz] = poly.at(i - 1)
     const ex = bx - ax
     const ez = bz - az
-    const t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez))
+    const t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1e-12)) // an outline may repeat a point
     d = Math.min(d, Math.hypot(x - ax - ex * t, z - az - ez * t))
     if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside
   }

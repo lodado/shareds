@@ -2,11 +2,15 @@
 // port, and a throwaway profile. CHROME_PATH names the binary when it is somewhere else.
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { serve } from './serve.mjs'
+
+// Ctrl+C and kill leave through process.exit(), or nobody would remove the browser's profile.
+const STOPS = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 }
+Object.entries(STOPS).forEach(([signal, code]) => process.once(signal, () => process.exit(code)))
 
 const PATIENCE = 120_000 // milliseconds for one command; a software renderer needs seconds per frame
 const INSTALLED = [
@@ -38,14 +42,16 @@ const IN_CACHE = [
 ]
 
 function findChrome() {
+  const { CHROME_PATH } = process.env
   const cached = CACHES.filter((dir) => dir && existsSync(dir)).flatMap((dir) =>
     readdirSync(dir)
       .filter((entry) => entry.startsWith('chromium-'))
       .flatMap((entry) => IN_CACHE.map((file) => path.join(dir, entry, file))),
   )
-  const found = [process.env.CHROME_PATH, ...INSTALLED, ...cached].find((file) => file && existsSync(file))
-  if (!found) throw new Error('No Chrome or Chromium found. Name its executable in CHROME_PATH.')
-  return found
+  const found = (CHROME_PATH ? [CHROME_PATH] : [...INSTALLED, ...cached]).find((file) => existsSync(file))
+  if (found) return found
+  if (CHROME_PATH) throw new Error(`CHROME_PATH names ${CHROME_PATH}, which does not exist.`)
+  throw new Error('No Chrome or Chromium found. Name its executable in CHROME_PATH.')
 }
 
 function flags(profile, { ratio, software, webgl }) {
@@ -71,15 +77,18 @@ function flags(profile, { ratio, software, webgl }) {
 
 // The protocol: JSON messages that end in a NUL byte, requests on descriptor 3 and answers on descriptor 4.
 class Connection {
-  constructor(chrome) {
+  // lastWords() is what Chrome has written about itself, for the message when it ends too early.
+  constructor(chrome, lastWords) {
     this.chrome = chrome
+    this.over = null // the reason, once there is nobody left to talk to
     this.pending = new Map()
     this.listeners = []
     this.last = 0
     this.rest = ''
     chrome.stdio[4].setEncoding('utf8').on('data', (chunk) => this.receive(chunk))
+    chrome.stdio[3].on('error', () => {}) // a pipe without a reader: one of the two events below says why
     chrome.once('error', (error) => this.fail(error))
-    chrome.once('exit', (code) => this.fail(new Error(`Chrome has ended (${code})`)))
+    chrome.once('exit', (code, signal) => this.fail(new Error(`Chrome has ended (${code ?? signal}). ${lastWords()}`)))
   }
 
   receive(chunk) {
@@ -99,6 +108,7 @@ class Connection {
   }
 
   fail(error) {
+    this.over ??= error
     this.pending.forEach(({ reject, timer }) => {
       clearTimeout(timer)
       reject(error)
@@ -107,6 +117,7 @@ class Connection {
   }
 
   send(method, params = {}, sessionId = undefined) {
+    if (this.over) return Promise.reject(this.over)
     this.last += 1
     const id = this.last
     return new Promise((resolve, reject) => {
@@ -142,21 +153,32 @@ function complaint(method, params) {
 // motion, and webgl: false a browser that cannot draw in 3D.
 // Resolves to { complaints, evaluate(expression), screenshot(), close() }.
 async function open(url, { width = 1280, height = 800, ratio = 1, software = false, calm = false, webgl = true }) {
+  const program = findChrome()
   const profile = mkdtempSync(path.join(tmpdir(), 'painterly-'))
-  const chrome = spawn(findChrome(), flags(profile, { ratio, software, webgl }), {
-    stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+  const log = path.join(profile, 'chrome.log')
+  const errors = openSync(log, 'w')
+  const chrome = spawn(program, flags(profile, { ratio, software, webgl }), {
+    stdio: ['ignore', 'ignore', errors, 'pipe', 'pipe'],
   })
+  closeSync(errors)
   const ended = new Promise((resolve) => chrome.once('close', resolve))
-  const connection = new Connection(chrome)
+  const lastWords = () => readFileSync(log, 'utf8').trim().split('\n').slice(-4).join('\n')
+  const connection = new Connection(chrome, lastWords)
   const complaints = []
   connection.listeners.push((method, params) => {
     const text = complaint(method, params)
     if (text) complaints.push(text)
   })
+  const sweep = () => {
+    chrome.kill('SIGKILL')
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+  process.once('exit', sweep) // for a script that is stopped half-way
   const close = async () => {
     await connection.send('Browser.close').catch(() => chrome.kill())
     await ended
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    process.off('exit', sweep)
+    sweep()
   }
   try {
     const { targetId } = await connection.send('Target.createTarget', { url: 'about:blank' })

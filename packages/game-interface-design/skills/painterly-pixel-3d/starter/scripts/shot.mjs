@@ -4,15 +4,13 @@
 // albedo, lighting, depth, ids. --zoom adds an enlarged copy to look at, of the --crop part when one is given.
 // Exits 1 when the page logs a warning or an error.
 import { Buffer } from 'node:buffer'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { visit } from './browser.mjs'
-import { ROOT } from './serve.mjs'
+import { flag, numbers, sceneName, text } from './options.mjs'
 
 const VIEWS = ['final', 'geometry', 'albedo', 'lighting', 'depth', 'ids']
-const text = (value) => ({ type: 'string', default: value })
-const flag = { type: 'boolean', default: false }
 const { values: o, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -27,8 +25,7 @@ const { values: o, positionals } = parseArgs({
     software: flag,
   },
 })
-const scene = positionals[0] ?? 'rainy-alley'
-const numbers = (list, by = ',') => (list ? list.split(by).map(Number) : [])
+const scene = sceneName(positionals)
 
 // Runs inside the page.
 async function draw({ scene, frames, size: [w, h], zoom, crop, bench }) {
@@ -42,7 +39,7 @@ async function draw({ scene, frames, size: [w, h], zoom, crop, bench }) {
   const begin = performance.now()
   const view = new View(engine, recipe)
   const enlarge = (source) => {
-    const [x, y, width, height] = crop.length === 4 ? crop : [0, 0, w, h]
+    const [x, y, width, height] = crop ?? [0, 0, w, h]
     const copy = document.createElement('canvas')
     copy.width = width * zoom
     copy.height = height * zoom
@@ -76,11 +73,10 @@ async function draw({ scene, frames, size: [w, h], zoom, crop, bench }) {
 const views = o.view.split(',')
 const unknown = views.filter((view) => view !== 'raw' && !VIEWS.includes(view))
 if (unknown.length > 0) throw new Error(`Unknown view ${unknown.join(', ')}. Known: ${VIEWS.join(', ')}, raw`)
-if (!existsSync(path.join(ROOT, 'scenes', `${scene}.js`))) throw new Error(`There is no scenes/${scene}.js`)
 const label = (t, turn, view) =>
   [scene, `t${t}`, turn !== 0 && `turn${turn}`, view !== 'final' && view].filter(Boolean).join('-')
-const frames = numbers(o.t).flatMap((t) =>
-  numbers(o.turn).flatMap((turn) =>
+const frames = numbers('t', o.t).flatMap((t) =>
+  numbers('turn', o.turn).flatMap((turn) =>
     views.map((view) => ({
       name: label(t, turn, view),
       t,
@@ -93,16 +89,24 @@ const frames = numbers(o.t).flatMap((t) =>
 const job = {
   scene,
   frames,
-  size: numbers(o.size, 'x'),
-  zoom: Number(o.zoom),
-  crop: numbers(o.crop),
+  size: numbers('size', o.size, { by: 'x', count: 2 }),
+  zoom: numbers('zoom', o.zoom, { count: 1 })[0],
+  crop: o.crop ? numbers('crop', o.crop, { count: 4 }) : null,
   bench: o.bench ? 40 : 0,
+}
+if (job.crop) {
+  const [x, y, w, h] = job.crop
+  if (job.zoom === 0) throw new Error('--crop names the part that --zoom enlarges: give both')
+  if (Math.min(x, y) < 0 || x + w > job.size[0] || y + h > job.size[1])
+    throw new Error(`--crop ${o.crop} leaves the picture of ${o.size}`)
 }
 
 mkdirSync(o.out, { recursive: true })
 const save = (name, image) => {
   const file = path.join(o.out, `${name}.png`)
-  writeFileSync(file, Buffer.from(image.split(',')[1], 'base64'))
+  const bytes = Buffer.from(image.split(',')[1], 'base64')
+  if (bytes.length === 0) throw new Error(`${file} came out empty: no browser draws that size`)
+  writeFileSync(file, bytes)
   console.log(file)
 }
 await visit('/scripts/frame.html', { software: o.software }, async (page) => {

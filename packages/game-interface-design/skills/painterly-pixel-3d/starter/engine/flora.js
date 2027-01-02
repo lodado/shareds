@@ -1,6 +1,6 @@
 // Sprite sheets drawn texel by texel, and the plants assembled from them.
 // Tinted texels (alpha 128) take the instance tint; opaque texels (alpha 255) keep their own colour.
-import { lookUp, onlyKnown } from './check.js'
+import { lookUp, onlyKnown, onlyNumbers } from './check.js'
 import { clamp, hex, lerp, rng, TAU } from './math.js'
 
 // One of three values by the sign of n.
@@ -443,7 +443,8 @@ export class Cards {
 
   // tint, sway in pixels, pivot 0 foot to 1 top, n normal, cls .5 foliage or 0 solid, e emissive, v fixed variant.
   add(name, x, y, z, o = {}) {
-    onlyKnown(o, ['tint', 'sway', 'pivot', 'n', 'cls', 'e', 'v', 'y'], 'card option')
+    onlyKnown(o, ['tint', 'sway', 'pivot', 'n', 'cls', 'e', 'v'], 'card option')
+    onlyNumbers([x, y, z], 'A card')
     const list = lookUp(this.sheet.names, name, 'sprite')
     const rect = list[(o.v ?? Math.floor(this.r() * list.length)) % list.length]
     const d = this.data

@@ -86,7 +86,10 @@ def main():
     args.add_argument("--out", default="palette.json")
     args = args.parse_args()
 
-    centres, shares, error = fit(*histogram(args.frames), args.colours)
+    colours, counts = histogram(args.frames)
+    if len(colours) < args.colours:
+        raise SystemExit(f"the frames hold {len(colours)} colours, fewer than {args.colours}: shoot them without a palette")
+    centres, shares, error = fit(colours, counts, args.colours)
     levels = {}
     for level, share in zip(map(tuple, np.round(centres * 255).astype(int)), shares):
         levels[level] = levels.get(level, 0) + share

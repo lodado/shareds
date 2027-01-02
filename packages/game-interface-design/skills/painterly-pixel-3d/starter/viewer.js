@@ -1,12 +1,12 @@
 // Shows one scene at twelve frames a second. Open /?scene=<file name in scenes/>, drag the picture to turn the view.
 // The engine and the scene are imported when everything else is ready, so a broken scene still says what is wrong.
+import { notScene, SCENE_NAME } from './engine/check.js'
 import { fitPicture } from './engine/fit.js'
 
 const STEP = 1 / 12 // seconds
 const LIMIT = 30 // degrees to either side
 const SWEEP = 75 // degrees for a drag across the whole picture
 const RETRIES = 3 // after the browser took the WebGL context away
-const NAME = /^[\w-]+$/ // the scene becomes part of an import and of an address: a plain file name, nothing else
 
 const main = document.querySelector('main')
 const box = document.querySelector('.stage')
@@ -64,7 +64,11 @@ function tick(now) {
   if (due || state.dirty) {
     state.dirty = false
     const { width, height } = state.size
-    state.view.render(state.clock, { turn: state.turn, view: state.layer, w: width, h: height })
+    try {
+      state.view.render(state.clock, { turn: state.turn, view: state.layer, w: width, h: height })
+    } catch (error) {
+      fail(error) // from the scene's own update() or fx()
+    }
   }
   if (state.playing) wake()
 }
@@ -92,12 +96,17 @@ function stop(text) {
   cancelAnimationFrame(state.raf)
   state.raf = 0
   state.view = null
-  box.replaceChildren(...(NAME.test(scene) ? [still()] : []))
+  box.replaceChildren(...(SCENE_NAME.test(scene) ? [still()] : []))
   enable(false, text)
 }
 
+function fail(error) {
+  console.error(error)
+  stop(error.message)
+}
+
 async function start() {
-  if (!NAME.test(scene)) throw new Error(`"${scene}" is not the name of a file in scenes/`)
+  if (!SCENE_NAME.test(scene)) throw new Error(notScene(scene))
   const [{ createEngine, View }, { default: recipe }] = await Promise.all([
     import('./engine/renderer.js'),
     import(`./scenes/${scene}.js`),
@@ -123,10 +132,7 @@ async function start() {
 }
 
 function run() {
-  start().catch((error) => {
-    console.error(error)
-    stop(error.message)
-  })
+  start().catch(fail)
 }
 
 // ---- input ------------------------------------------------------------------

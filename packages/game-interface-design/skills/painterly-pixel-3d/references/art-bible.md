@@ -15,21 +15,26 @@ update it only through a gate decision, never silently during production.
 
 ## 2. Measure
 
-`scripts/measure.py` prints these rows for any frame, the two about characters with `--ids`, and
-`scripts/fit_palette.py --colours 8` the palette shares. Record the reference value, the target and the tolerance.
+`scripts/measure.py reference.png --width 640` prints these rows, the two about characters with `--ids`, and
+`scripts/fit_palette.py --colours 8` the palette shares. Leave `--width` out for captures of your own scene: they are
+measured pixel by pixel. Record the reference value, the target and the tolerance.
 
-| Metric                 | How it is computed                                                                                  | What it controls                       | Default target                   |
-| ---------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------- |
-| Luma percentiles       | p5, p25, p50, p75, p95 of Rec. 601 luma, 0–255                                                      | value structure, exposure, contrast    | reference ±12 for p5–p95         |
-| Saturation percentiles | p5, p50, p95 of HSV saturation                                                                      | colour intensity budget                | median ±0.05                     |
-| Local contrast         | mean of summed RGB difference between horizontal neighbours                                         | texture frequency, noise               | ≤ 1.3× reference                 |
-| Calm blocks            | share of 16 × 16 px blocks whose luma deviates by less than 12 (standard deviation)                 | rest areas, readability                | ≥ 25%, or 20% under tiled roofs  |
-| Orphan pixels          | share of pixels that differ by more than 48 (RGB sum) from all eight neighbours                     | salt-and-pepper noise                  | ≤ 1%                             |
-| Palette shares         | k-means in OKLab, share per cluster                                                                 | material colours and their proportions | top 8 clusters named             |
-| Character height       | bounding-box height of standing adults in pixels                                                    | scale, readability                     | 40–56 px at 360 px frame height  |
-| Silhouette step        | mean absolute luma difference between a silhouette's border pixel and the background two pixels out | figure–ground separation               | ≥ 18, and ≥ the reference median |
+| Metric                 | How it is computed                                                                                  | What it controls                       | Default target                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------ |
+| Luma percentiles       | p5, p25, p50, p75, p95 of Rec. 601 luma, 0–255                                                      | value structure, exposure, contrast    | reference ±12 for p5–p95                   |
+| Saturation percentiles | p5, p50, p95 of HSV saturation                                                                      | colour intensity budget                | median ±0.05                               |
+| Local contrast         | mean of summed RGB difference between horizontal neighbours                                         | texture frequency, noise               | ≤ 1.3× reference                           |
+| Calm blocks            | share of 16 × 16 px blocks whose luma deviates by less than 12 (standard deviation)                 | rest areas, readability                | ≥ 25%, ≥ 20% if tiled roofs fill the frame |
+| Orphan pixels          | share of pixels that differ by more than 48 (RGB sum) from all eight neighbours                     | salt-and-pepper noise                  | ≤ 1%                                       |
+| Palette shares         | k-means in OKLab, share per cluster                                                                 | material colours and their proportions | top 8 clusters named                       |
+| Character height       | bounding-box height of standing adults in pixels                                                    | scale, readability                     | 40–56 px at 360 px frame height            |
+| Silhouette step        | mean absolute luma difference between a silhouette's border pixel and the background two pixels out | figure–ground separation               | ≥ 18, and ≥ the reference median           |
 
 Scale pixel targets with frame height: an adult takes 13–15% of it.
+
+`shot.mjs --view ids` draws the image for `--ids` from a scene. For a reference, paint it: black on a layer over the
+resampled frame, every standing figure filled in a flat colour of its own, saved as PNG without antialiasing. Where that
+is not worth it, measure three figures with a ruler and take 18 as the only silhouette target.
 
 **Without a reference**, the worked frame with the closest light stands in for it: luma, saturation and local contrast keep
 their tolerances, and the silhouette step has to reach a median of 30, just under the lowest of the five. Luma follows the
@@ -41,7 +46,7 @@ and the reason in the sheet of section 4 before look-dev starts, never after a f
 | Overcast noon, farm road            | 78 / 102 / 120 / 137 / 157      | .11 / .34 / .39           | 29             | 37%         | 42                      |
 | Night, lit interior                 | 29 / 49 / 69 / 88 / 129         | .11 / .33 / .65           | 26             | 30%         | 33                      |
 | Neon rain, shop street              | 32 / 47 / 58 / 100 / 188        | .08 / .48 / .69           | 23             | 36%         | 72                      |
-| Dawn mist, lake camp                | 66 / 108 / 125 / 145 / 194      | .17 / .31 / .62           | 21             | 43%         | 31                      |
+| Dawn mist, lake camp                | 66 / 108 / 125 / 145 / 194      | .17 / .31 / .62           | 21             | 43%         | 32                      |
 | Snowy dusk, courtyard of old houses | 26 / 62 / 111 / 171 / 184       | .19 / .33 / .70           | 37             | 20%         | 58                      |
 
 The starter draws the third one: `node scripts/shot.mjs rainy-alley --view final,ids` gives a frame to lay beside yours.

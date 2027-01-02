@@ -6,10 +6,9 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { visit } from './browser.mjs'
+import { flag, text } from './options.mjs'
 
-const { values: o } = parseArgs({
-  options: { out: { type: 'string', default: 'shots' }, software: { type: 'boolean', default: false } },
-})
+const { values: o } = parseArgs({ options: { out: text('shots'), software: flag } })
 
 // Runs inside the page. Resolves to [name, PNG data URL] pairs.
 async function draw() {

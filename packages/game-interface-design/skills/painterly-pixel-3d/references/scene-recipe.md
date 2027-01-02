@@ -111,7 +111,7 @@ in brackets, and the ranges are those of the five worked scenes.
   and thins above it; it begins `start` metres (6) in front of the target and is full 26 m further back. `air` (0, used
   .3–.82) is aerial perspective, from 1 m to 9.5 m behind the target. To shift `air` under a locked frame, move `target` along
   the line of sight, x and z by the same amount d and y by .816 d. Mist that stays behind the hero: `start` 0 and `density` 3–5.
-- `wet`: reflection on glossy ground. `k` strength, `blur`, `ripple`, `sky` (colour where nothing is mirrored), `plane` (0, height
+- `wet`: reflection on glossy ground. `k` strength (1), `blur` (0), `ripple` (0), `sky` (colour where nothing is mirrored), `plane` (0, height
   in metres), `bank: true` mirrors the terrain too. Rain on asphalt 1, 1, .8. Calm lake .96, .3, 1.2. Standing water shows half
   the lit colour of the ground plus `k` times the mirror image: paint the bed dark and choose `sky` a value step darker than
   the sky that should appear in it. `sky` takes no fog, so where fog lies over water fade `s.gloss` to .1 and paint the
@@ -121,8 +121,8 @@ in brackets, and the ranges are those of the five worked scenes.
   in the open they only lift the shadows, so start at .03 there.
 - `post`: `bloom` (0, used .3–.6) above `threshold` (.9), `gain` and `lift` as [r, g, b] (1 and 0; used .92–1.07 and 0–.08), `sat` (1),
   `gamma` (1), `outline` round characters (.35), `dither` (0, keep it).
-- `grass`: `cells` per side over `spread` metres to either side of the origin. Tufts per metre = cells / (2 · spread): 190–240
-  cells over 15–17 m give 6–8.
+- `grass`: `cells` per side, always given, over `spread` metres (`cam.half`) to either side of the origin. Tufts per metre =
+  cells / (2 · spread): 190–240 cells over 15–17 m give 6–8.
 - `wind` (1): sway of grass and cards.
 - `height`: `(x, z) => y` in metres, flat without it. Keep it flat under roads and houses. The ground has a vertex every 28 cm,
   so a step turns into a slope of that width: for a quay, platform or pit put the drop 0.2 m inside the edge and cover it with
@@ -173,11 +173,11 @@ Colours are `#rrggbb`. Every call takes an options object last.
 | `cyl(x, y, z, r0, r1, h, color, o)`         | bottom and top radius; a top radius of 0.02 makes a cone                                      |
 | `sphere(x, y, z, r, color, o)`              | `r` may be [rx, ry, rz]; `from`, `to` keep a band of it, 0 top – 1 bottom                     |
 | `limb(a, b, r0, r1, color, o)`              | tapered capsule between two points: pipes, rails, branches, cables                            |
-| `extrude(points, depth, color, o)`          | polygon in xy pushed along z, centred                                                         |
+| `extrude(points, depth, color, o)`          | polygon in xy pushed along z, centred; `edge`: `(p, q) => ({ color, m, e, g })` for one side  |
 | `sweep(path, section, color, o)`            | `[[sideways, up], …]` along `[[x, y, z], …]`: kerbs, rails; `colors` has one per section edge |
 | `patch(fn, nu, nv, color, o)`               | surface `fn(u, v) → [x, y, z]`: curved roofs, hulls; `size` [w, h] in metres for the pattern  |
 | `rock(x, y, z, r, color, o)`                | boulder; `squash`, `sx`, `sz`, `moss` colour on top                                           |
-| `quad(a, b, c, d, color, o)`                | one face, counter-clockwise; `n` sets its normal                                              |
+| `quad(a, b, c, d, color, o)`                | one face, counter-clockwise; `n` its normal, `uv` its corners on the pattern, in metres       |
 | `sign(rows, corner, right, up, colours, o)` | pixel picture or lettering on a wall, one character per texel                                 |
 | `at(x, y, z, ry, fn, rx, rz, scale)`        | runs `fn` in a local frame                                                                    |
 
@@ -205,7 +205,9 @@ turns into lit curtains when `e` is above 0.02, `sheet` is corrugated metal, `sn
 snow with the eave at v = 0.
 
 A sign needs the top-left corner and two unit vectors: `[1, 0, 0], [0, 1, 0]` on a wall that looks to +z,
-`[0, 0, -1], [0, 1, 0]` on one that looks to +x. `lettering('편의점')` from `engine/glyphs.js` returns the rows,
+`[0, 0, -1], [0, 1, 0]` on one that looks to +x. `colours` is `{ '#': '#ffe9a8', o: '#c9302c' }`, one entry for each
+character in `rows`, or one colour for `#` alone; `.` stays empty. Its options are `e`, `texel` [w, h] in metres (one pixel
+of the picture) and `lift` off the wall (.02 m). `lettering('편의점')` from `engine/glyphs.js` returns the rows,
 20 texels (0.68 m) tall, and knows only the characters drawn in that file: 편 의 점 분 식 달 빛 2 4. Add the strokes
 of any other character there, or pass your own rows of `#` and `.`. A sign band for it is about 0.95 m high.
 
@@ -218,6 +220,7 @@ of any other character there, or pass your own rows of `#` and `.`. A sign band 
 - `pine(cards, kit, x, y, z, { h, w, color, inner, bark, sprite: 'snowpine' })`.
 - `bush(cards, kit, x, y, z, radius, { color, inner, accent, accentP, density })`.
 - `crown(cards, kit, [{ c: [x, y, z], r }], o)` for hedges, ivy and hanging plants of any shape.
+- All but the pine also take `hollow: true`, leaves without the dark volume, and `jitter` (.06), how much they differ.
 - `stage.card(name, x, z, { tint, y, sway, v, pivot, n, cls, e })` stands one sprite on the ground; `cards.add`
   takes x, y, z instead. `tint` colours the plant, `v` fixes the variant, `cls: 0` lights it as a solid object.
 
@@ -243,9 +246,9 @@ pushes a side view across its width and is how a boat, bus or machine starts.
 
 ## Light, glass, cones
 
-- `stage.light([x, y, z], radius, color, k, [low, high])` is a practical. `k` runs from 0.9 (sign glow) to 2.7
-  (shop ceiling), and up to 3.4 for a lamp that has to show by dawn or dusk light. The two corners box it in, so
-  that light does not pass through walls; one light inside and one outside the window do the work of a lit shop.
+- `stage.light([x, y, z], radius, color, k, [corner, corner])` is a practical. `k` runs from 0.9 (sign glow) to 2.7
+  (shop ceiling), and up to 3.4 for a lamp that has to show by dawn or dusk light. Two opposite corners [x, y, z] box
+  it in, so that light does not pass through walls; one light inside and one outside the window do the work of a lit shop.
   24 at most. Keep the returned light and change its `k` from `base` in `update` to make it flicker.
 - `stage.cone([x, y, z], r0, r1, h, color, strength)` is a visible shaft; 0.03–0.08.
 - `stage.glass.push({ q: [a, b, c, d], color, a })` lays a pane over the picture; `a` 0.1–0.25.
@@ -255,11 +258,13 @@ pushes a side view across its width and is how a boat, bus or machine starts.
 `stage.actor({ … })` with `pos: [x, z]` and `yaw` (0 looks to +z), or with `path: [[x, z], …]`.
 
 - **Motion:** `speed` m/s (0.8), `start` metres already walked, `steps` poses per cycle (8), `rate` of the cycle when
-  standing (1). `loop: 'bounce'` turns back at the end. Without it the figure starts over at the first point, so both
-  ends must lie out of the frame, or the last point must equal the first.
+  standing (1), `phase` in cycles, different for each figure: give the same one to two who act together.
+  `loop: 'bounce'` turns back at the end. Without it the figure starts over at the first point, so both ends must lie
+  out of the frame, or the last point must equal the first. Two whose paths cross meet sooner or later unless one round
+  takes both the same time.
 - **Height:** `y` metres above the ground; with `flat: true` above y = 0, for floors and stools. `scale` (1).
-- **Poses:** `walk shamble idle sit crouch hoeing water sweep aim`, and `carry hold umbrella`, which walk on a path
-  and stand without one. Any other pose on a path slides, which is right only for someone riding something. `sit`
+- **Poses:** `pose` is one of `walk shamble idle sit crouch hoeing water sweep aim` (`idle`), or of `carry hold umbrella`,
+  which walk on a path and stand without one. Any other pose on a path slides, which is right only for someone riding something. `sit`
   puts the hips 0.45 m above `y`: 0 on a chair, 0.42 on a bar stool.
 - **Tools:** `toolR`, `toolL`: `hoe can basket lantern bat broom umbrella rod mug bag`. Pair the `umbrella` pose with
   the `umbrella` tool, `carry` with `basket`, `hoeing` with `hoe`, `water` with `can`, `sweep` with `broom`.
@@ -330,7 +335,7 @@ comes from `fog`.
 | Whole floor lit through the walls   | a light without a box                                                    |
 | Dotted lines on a surface           | two faces closer than 3 cm                                               |
 | Dashed line along a ledge or frame  | its top is under one pixel deep: 5 cm or more, or flush with the wall    |
-| The audit reports foliage on a path | a bush or crown within 20 cm of the walking line: move either            |
+| The audit reports foliage on a path | a bush, or a plant above the hip, within 20 cm of the line: move either  |
 | A figure vanishes in mid-frame      | a path end inside the frame at some yaw: extend it, close it or `bounce` |
 | Nothing but noise at a distance     | grass above 8 tufts per metre, or flowers without drifts                 |
 | Colours shift after the palette     | the palette was fitted before the last light change                      |

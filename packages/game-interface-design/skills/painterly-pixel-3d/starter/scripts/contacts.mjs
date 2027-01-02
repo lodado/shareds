@@ -3,10 +3,12 @@
 import { period, place, WALK } from '../engine/motion.js'
 
 const RAD = Math.PI / 180
-const BODY = { half: 0.2, knee: 0.4, shoulder: 1.5, head: 1.9, reach: 0.6 } // metres; reach is an open umbrella
+const BODY = { half: 0.2, knee: 0.4, hip: 0.8, shoulder: 1.5, head: 1.9, reach: 0.6 } // metres; reach: open umbrella
 const CLOSE = 0.5 // metres between two figures
-const WATCH = 180 // seconds
+const WATCH = 3600 // seconds: rounds of different length bring two figures together late
+const TICK = 0.25 // seconds between two looks at a pair
 const STEP = 0.2 // metres between two samples of a walk
+const SEAM = 0.1 // metres between the two ends of a closed round, about one frame of walking
 const LEAVES = 2 // a figure may brush past this many cards
 const TURNS = [-30, -20, -10, 0, 10, 20, 30] // degrees, the range of the viewer
 const FRAME = { halfWidth: 352, halfHeight: 180 } // pixels; the viewer shows 704 x 360 at most
@@ -20,19 +22,25 @@ function feet(stage, actor, t) {
   return [x, (actor.y ?? 0) + (actor.flat ? 0 : stage.ground(x, z)), z]
 }
 
+// Where a figure stands at every tick.
+function track(stage, actor) {
+  const still = actor.path ? null : feet(stage, actor, 0)
+  return Array.from({ length: WATCH / TICK }, (_, k) => still ?? feet(stage, actor, k * TICK))
+}
+
 function meetings(stage) {
   const { actors } = stage
+  const tracks = actors.map((actor) => track(stage, actor))
   const found = []
   const watch = (i, j) => {
     let [least, first] = [CLOSE, 0]
-    for (let t = 0; t < WATCH; t += 0.25) {
-      const [p, q] = [feet(stage, actors[i], t), feet(stage, actors[j], t)]
+    tracks[i].forEach((p, k) => {
+      const q = tracks[j][k]
       const gap = Math.hypot(p[0] - q[0], p[2] - q[2])
-      if (gap < least && Math.abs(p[1] - q[1]) < BODY.head) {
-        if (least === CLOSE) first = t
-        least = gap
-      }
-    }
+      if (gap >= least || Math.abs(p[1] - q[1]) >= BODY.head) return
+      if (least === CLOSE) first = k * TICK
+      least = gap
+    })
     if (least === CLOSE) return
     const text = `${name(stage, i)} and ${name(stage, j)} come within ${least.toFixed(2)} m, first at ${first} s`
     found.push({ kind: 'actors', text })
@@ -44,11 +52,12 @@ function meetings(stage) {
 // The body as a box from knee to shoulder at every step of one round.
 function steps(stage, actor) {
   const speed = actor.speed ?? WALK
+  const half = BODY.half * actor.scale
   const list = []
   for (let t = 0; t < period(actor); t += STEP / speed) {
     const [x, y, z] = feet(stage, actor, t)
-    const low = [x - BODY.half, y + BODY.knee * actor.scale, z - BODY.half]
-    const high = [x + BODY.half, y + BODY.shoulder * actor.scale, z + BODY.half]
+    const low = [x - half, y + BODY.knee * actor.scale, z - half]
+    const high = [x + half, y + BODY.shoulder * actor.scale, z + half]
     list.push({ t, x, z, low, high })
   }
   return list
@@ -61,29 +70,53 @@ const overlaps = (pos, k, low, high) =>
       Math.min(pos[k + c], pos[k + 3 + c], pos[k + 6 + c]) <= high[c],
   )
 
-// The plane of the triangle has to cut the box as well, or every slanted beam would count as a solid block.
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+// A triangle and a box are apart when their shadows on some axis are. Overlapping bounds alone would turn every
+// slanted rope into a solid block: its plane and the axes across its edges have to be tried as well.
 function cuts(pos, k, low, high) {
-  const e = AXES.map((c) => pos[k + 3 + c] - pos[k + c])
-  const f = AXES.map((c) => pos[k + 6 + c] - pos[k + c])
-  const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]]
-  const away = n.reduce((sum, v, c) => sum + v * ((low[c] + high[c]) / 2 - pos[k + c]), 0)
-  const reach = n.reduce((sum, v, c) => sum + (Math.abs(v) * (high[c] - low[c])) / 2, 0)
-  return Math.abs(away) <= reach
+  const half = AXES.map((c) => (high[c] - low[c]) / 2)
+  const corners = [0, 3, 6].map((v) => AXES.map((c) => pos[k + v + c] - low[c] - half[c]))
+  const edges = corners.map((p, i) => AXES.map((c) => corners[(i + 1) % 3][c] - p[c]))
+  const across = edges.flatMap((edge) => AXES.map((c) => cross(edge, [+(c === 0), +(c === 1), +(c === 2)])))
+  return [cross(edges[0], edges[1]), ...across].every((axis) => {
+    const along = corners.map((p) => dot(p, axis))
+    const reach = dot(half, axis.map(Math.abs))
+    return Math.min(...along) <= reach && Math.max(...along) >= -reach
+  })
 }
 
-function obstacles(stage, i) {
-  const walk = steps(stage, stage.actors[i])
+// Every wall and pane as triangles in one list, every card with its anchor and the height its picture reaches.
+function surroundings({ cam, kit, glass, cards }) {
+  const { iPos, iRect, iMisc } = cards.data
+  const perMetre = cam.ppm * Math.cos(cam.pitch * RAD)
+  const leaves = []
+  for (let k = 0; k * 3 < iPos.length; k++) {
+    const [tall, pivot] = [iRect[k * 4 + 3] / perMetre, iMisc[k * 4]]
+    leaves.push({ at: iPos.slice(k * 3, k * 3 + 3), stalk: pivot === 0 ? tall : 0 })
+  }
+  return { pos: [...kit.pos, ...glass.flatMap(({ q: [a, b, c, d] }) => [a, b, c, a, c, d].flat())], leaves }
+}
+
+function obstacles(stage, { pos, leaves }, i) {
+  const actor = stage.actors[i]
+  const walk = steps(stage, actor)
   const low = AXES.map((c) => Math.min(...walk.map((step) => step.low[c])))
   const high = AXES.map((c) => Math.max(...walk.map((step) => step.high[c])))
-  const { pos } = stage.kit
   const near = []
   for (let k = 0; k < pos.length; k += 9) if (overlaps(pos, k, low, high)) near.push(k)
-  const cards = stage.cards.data.iPos
-  const leaves = []
-  for (let k = 0; k < cards.length; k += 3) leaves.push(cards.slice(k, k + 3))
 
   const solid = (step) => near.some((k) => overlaps(pos, k, step.low, step.high) && cuts(pos, k, step.low, step.high))
-  const green = (step) => leaves.filter((p) => p.every((v, c) => v > step.low[c] && v < step.high[c])).length > LEAVES
+  // A plant on one card, such as a reed, has its foot below the knee and counts when it grows past the hip.
+  const grown = leaves.filter(({ stalk }) => stalk > BODY.hip * actor.scale)
+  const inside = (step, [x, y, z], tall = 0) => {
+    const top = [x, y + tall, z]
+    return [x, y, z].every((v, c) => v < step.high[c] && top[c] > step.low[c])
+  }
+  const green = (step) =>
+    grown.some(({ at, stalk }) => inside(step, at, stalk)) ||
+    leaves.filter(({ at }) => inside(step, at)).length > LEAVES
   const report = (kind, what, hits) => {
     if (hits.length === 0) return []
     const [{ t, x, z }] = hits
@@ -101,14 +134,14 @@ function visible(stage, actor, [x, z], turn) {
   const right = (dx * Math.cos(a) - dz * Math.sin(a)) * cam.ppm
   const up = (dy * Math.cos(p) - (dx * Math.sin(a) + dz * Math.cos(a)) * Math.sin(p)) * cam.ppm
   const inside = Math.abs(right) < FRAME.halfWidth + BODY.reach * cam.ppm && up < FRAME.halfHeight
-  return inside && up + BODY.head * Math.cos(p) * cam.ppm > -FRAME.halfHeight
+  return inside && up + BODY.head * actor.scale * Math.cos(p) * cam.ppm > -FRAME.halfHeight
 }
 
 // Without 'bounce' a walk jumps from its last point to its first. Nobody may see that, whichever way the view turns.
 function jumps(stage, i) {
   const actor = stage.actors[i]
   const ends = [actor.path[0], actor.path.at(-1)]
-  const closed = Math.hypot(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]) < CLOSE
+  const closed = Math.hypot(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]) < SEAM
   if (actor.loop === 'bounce' || closed) return []
   return ends.flatMap((end, k) => {
     const turns = TURNS.filter((turn) => visible(stage, actor, end, turn))
@@ -120,5 +153,6 @@ function jumps(stage, i) {
 
 export function contacts(stage) {
   const walkers = stage.actors.flatMap((actor, i) => (actor.path ? [i] : []))
-  return [...meetings(stage), ...walkers.flatMap((i) => [...obstacles(stage, i), ...jumps(stage, i)])]
+  const around = surroundings(stage)
+  return [...meetings(stage), ...walkers.flatMap((i) => [...obstacles(stage, around, i), ...jumps(stage, i)])]
 }

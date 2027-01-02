@@ -2,7 +2,9 @@
 
 python measure.py frame.png [--ref reference.png] [--ids ids.png] [--width 640]
 
---ids is a capture of the same frame where every character has its own flat grey or colour on black.
+The frame is measured pixel by pixel and the reference at the width of the frame. --width resamples the frame
+first: for a reference that is measured on its own. --ids is a capture of the same frame where every character has
+its own flat grey or colour on black.
 Requires Pillow and NumPy.
 """
 import argparse
@@ -15,9 +17,9 @@ ORPHAN = 48  # RGB sum: a pixel this far from all eight neighbours is noise
 BLOCK, CALM = 16, 12  # a block of 16 x 16 pixels whose luma deviates by less than 12 gives the eye a rest
 
 
-def load(path, width):
+def load(path, width=None):
     image = Image.open(path).convert("RGB")
-    if image.width != width:
+    if width and image.width != width:
         image = image.resize((width, round(image.height * width / image.width)), Image.LANCZOS)
     return np.asarray(image).astype(float)
 
@@ -59,6 +61,8 @@ def frame_stats(rgb):
 
 def silhouette_step(luma, mask, others):
     """Mean luma difference between a border pixel and the background two pixels outside the silhouette."""
+    # A rim three pixels wide that counts as taken: outside the picture there is no background to compare with.
+    luma, mask, others = np.pad(luma, 3), np.pad(mask, 3), np.pad(others, 3, constant_values=True)
     steps = []
     for axis in (0, 1):
         for side in (1, -1):
@@ -90,13 +94,13 @@ def main():
     args.add_argument("frame")
     args.add_argument("--ref")
     args.add_argument("--ids")
-    args.add_argument("--width", type=int, default=640)
+    args.add_argument("--width", type=int)
     args = args.parse_args()
 
     rgb = load(args.frame, args.width)
     table = {"frame": frame_stats(rgb)}
     if args.ref:
-        table["reference"] = frame_stats(load(args.ref, args.width))
+        table["reference"] = frame_stats(load(args.ref, rgb.shape[1]))
     for name in table["frame"]:
         print(f"{name:26}", "  ".join(f"{who}: {row[name]}" for who, row in table.items()))
     if args.ids:

@@ -27,9 +27,14 @@ def main():
     args = args.parse_args()
 
     left, top, width, height = args.box
-    frame = np.asarray(Image.open(args.screenshot).convert("RGB"))[top : top + height, left : left + width]
+    screen = np.asarray(Image.open(args.screenshot).convert("RGB"))
+    frame = screen[top : top + height, left : left + width]
+    if min(left, top) < 0 or frame.shape[:2] != (height, width):
+        sys.exit(f"FAIL: the box leaves the screenshot of {screen.shape[1]}x{screen.shape[0]}")
     if width % args.scale or height % args.scale:
         sys.exit(f"FAIL: {width}x{height} is not a multiple of {args.scale}")
+    if (frame == frame[0, 0]).all():
+        sys.exit("FAIL: one flat colour, the picture is missing")
     share = uniform_share(frame, args.scale)
     print(f"{width // args.scale}x{height // args.scale} at {args.scale}x: {share:.2f}% uniform blocks")
     sys.exit(0 if share == 100 else "FAIL: some source pixels do not cover a whole block")

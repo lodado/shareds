@@ -72,9 +72,9 @@ characters against the baked depth layer, and keep lights dynamic by shading alb
 1. Build a reference board: the calibration frame plus stills for architecture, props, foliage, costume and
    light. Note what each one is for. Take style and structure from references, never a copyrighted character,
    logo or map.
-2. Break the calibration frame down with `scripts/measure.py`: luma percentiles, saturation percentiles, local
-   contrast, calm blocks, orphan pixels, colour count, character height, silhouette step. Estimate the camera
-   from a circular object or a square tile.
+2. Break the calibration frame down with `scripts/measure.py --width 640`: luma percentiles, saturation
+   percentiles, local contrast, calm blocks, orphan pixels, colour count, character height, silhouette step.
+   Estimate the camera from a circular object or a square tile.
 3. Write the art bible: one-sentence concept, focal hierarchy (first, second, third read), value structure,
    colour script per time of day, shape language, material list, scale chart, and the measured targets.
 4. Write one to three risks as `step → wrong result → why likely`, and how each will be checked.

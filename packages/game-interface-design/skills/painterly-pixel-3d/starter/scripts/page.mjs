@@ -7,9 +7,8 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { visit } from './browser.mjs'
+import { flag, numbers, sceneName, text } from './options.mjs'
 
-const text = (value) => ({ type: 'string', default: value })
-const flag = { type: 'boolean', default: false }
 const { values: o, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -21,8 +20,9 @@ const { values: o, positionals } = parseArgs({
     software: flag,
   },
 })
-const scene = positionals[0] ?? 'rainy-alley'
-const [width, height] = o.size.split('x').map(Number)
+const scene = sceneName(positionals)
+const [width, height] = numbers('size', o.size, { by: 'x', count: 2 })
+const [ratio] = numbers('ratio', o.ratio, { count: 1 })
 const blind = o['no-webgl']
 
 // Runs inside the page: waits for the first frame, pauses, and returns the picture's place in device pixels,
@@ -57,8 +57,8 @@ async function settle({ calm, blind }) {
   return { scale, box: [x, y, span(x, canvas.width, innerWidth), span(y, canvas.height, innerHeight)] }
 }
 
-const screen = { width, height, ratio: Number(o.ratio), software: o.software, calm: o.calm, webgl: !blind }
-await visit(`/?scene=${encodeURIComponent(scene)}`, screen, async (page) => {
+const screen = { width, height, ratio, software: o.software, calm: o.calm, webgl: !blind }
+await visit(`/?scene=${scene}`, screen, async (page) => {
   const place = await page.evaluate(`(${settle})(${JSON.stringify({ calm: o.calm, blind })})`)
   if (blind) page.complaints = page.complaints.filter((line) => !line.includes('has no WebGL 2')) // as it should say
   mkdirSync(o.out, { recursive: true })

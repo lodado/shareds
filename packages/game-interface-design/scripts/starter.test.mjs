@@ -8,6 +8,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { fitPicture } from '../skills/painterly-pixel-3d/starter/engine/fit.js'
+import { polySdf } from '../skills/painterly-pixel-3d/starter/engine/math.js'
 import { pathLength } from '../skills/painterly-pixel-3d/starter/engine/motion.js'
 import { contacts } from '../skills/painterly-pixel-3d/starter/scripts/contacts.mjs'
 
@@ -65,11 +66,18 @@ test('architecture doc lists systems in the order stepWorld runs them', () => {
 })
 
 // The painterly starter's contact audit, on plain data shaped like a built stage: no three.js, no browser.
-const stage = ({ walls = [], leaves = [], actors }) => ({
+const stage = ({ walls = [], glass = [], leaves = [], plants = [], actors }) => ({
   cam: { ppm: 24 * Math.SQRT2, pitch: 30, yaw: 45, target: [0, 0, 0] },
   ground: () => 0,
   kit: { pos: walls.flat(2) },
-  cards: { data: { iPos: leaves.flat() } },
+  glass: glass.map((q) => ({ q })),
+  cards: {
+    data: {
+      iPos: [...leaves, ...plants.map(({ at: [x, z] }) => [x, 0, z])].flat(),
+      iRect: [...leaves.map(() => [0, 0, 15, 13]), ...plants.map(({ pixels }) => [0, 0, 17, pixels])].flat(),
+      iMisc: [...leaves.map(() => [0.5, 0, 0.5, 0]), ...plants.map(() => [0, 0, 0.5, 0])].flat(),
+    },
+  },
   actors,
 })
 // An upright sheet at x, as the two triangles the kit would store.
@@ -96,9 +104,46 @@ test('a figure that walks through a wall fails the contact audit and a doorway l
   const through = (walls) => kinds({ walls, actors: [walker(ACROSS)] })
   assert.deepEqual(through([sheet(0, [-4, 4], TALL)]), ['scenery'])
   assert.deepEqual(through(doorway(0.45)), [])
-  // the body counts as 0.2 m to either side of the path
+  // the body counts as 0.2 m to either side of the path, and grows with the figure
   assert.deepEqual(through(doorway(0.19)), ['scenery'])
   assert.deepEqual(through(doorway(0.21)), [])
+  const giant = walker(
+    ACROSS.map(([x]) => [x * 2, 0]),
+    { scale: 3 },
+  )
+  assert.deepEqual(kinds({ walls: doorway(0.45), actors: [giant] }), ['scenery'])
+  assert.deepEqual(kinds({ walls: doorway(0.61), actors: [giant] }), [])
+})
+
+test('the contact audit stops a figure at a pane of glass as well', () => {
+  const pane = [
+    [0, 0, -1],
+    [0, 0, 1],
+    [0, 2, 1],
+    [0, 2, -1],
+  ]
+  assert.deepEqual(kinds({ glass: [pane], actors: [walker(ACROSS)] }), ['scenery'])
+})
+
+test('a sloping rope is an obstacle only where it hangs between knee and shoulder', () => {
+  // 2.4 m high at z = -1.5, on the ground at z = 1.5, so at shoulder height at z = -0.375 and at the knee at z = 1;
+  // its plane is upright and cuts every body on the way, only its edges tell where it is
+  const rope = [
+    [0, 2.4, -1.5],
+    [0, 2.42, -1.5],
+    [0, 0.02, 1.5],
+    [0, 2.4, -1.5],
+    [0, 0.02, 1.5],
+    [0, 0, 1.5],
+  ]
+  const at = (z) => {
+    const route = ACROSS.map(([x]) => [x, z])
+    return kinds({ walls: [rope], actors: [walker(route)] })
+  }
+  assert.deepEqual(at(-0.6), [])
+  assert.deepEqual(at(-0.55), ['scenery'])
+  assert.deepEqual(at(1.15), ['scenery'])
+  assert.deepEqual(at(1.25), [])
 })
 
 test('the contact audit looks between knee and shoulder, so kerbs and lintels are no obstacle', () => {
@@ -115,12 +160,29 @@ test('the contact audit forgives two leaf cards on a path and reports three', ()
   assert.deepEqual(kinds({ leaves: leaves(3), actors: [walker(ACROSS)] }), ['foliage'])
 })
 
+test('a plant on one card stops a figure when it grows past the hip, and flowers do not', () => {
+  // 29.4 pixels a metre for anything upright: 24 pixels are 0.82 m, 23 are 0.78 m
+  const meets = (pixels, z = 0) => kinds({ plants: [{ at: [0, z], pixels }], actors: [walker(ACROSS)] })
+  assert.deepEqual(meets(24), ['foliage'])
+  assert.deepEqual(meets(23), [])
+  assert.deepEqual(meets(60), ['foliage'], 'also one that is taller than the figure')
+  assert.deepEqual(meets(24, 0.21), [], 'beside the path')
+})
+
 test('the contact audit reports a pair once when one of them walks within half a metre of the other', () => {
   const beside = (z, more) => kinds({ actors: [walker(ACROSS), stander([0, z], more)] })
   assert.deepEqual(beside(0.49), ['actors'])
   assert.deepEqual(beside(0.51), [])
   assert.deepEqual(beside(0.1, { y: 2.6 }), [], 'someone on the floor above is not in the way')
   assert.deepEqual(kinds({ actors: [stander([0, 0]), stander([0, 0.1])] }), [], 'two people sitting close stay close')
+})
+
+test('the contact audit finds two walkers whose rounds bring them together only after minutes', () => {
+  // 50 s and 51 s a round on crossing paths: the second one is 12 rounds early, and loses a second in each
+  const down = ACROSS.map(([x, z]) => [z, x])
+  const pair = (more) => kinds({ actors: [walker(ACROSS), walker(down, more)] })
+  assert.deepEqual(pair({ speed: 40 / 51, start: 10 }), ['actors'])
+  assert.deepEqual(pair({ start: 10 }), [], 'in step they never meet')
 })
 
 test('the contact audit reports a looping walk that begins or ends where the camera can see it', () => {
@@ -138,6 +200,14 @@ test('the contact audit reports a looping walk that begins or ends where the cam
   assert.deepEqual(loop(inView), ['frame'])
   assert.deepEqual(loop(roundTheCorner), ['frame'])
   assert.deepEqual(loop(inView, { loop: 'bounce' }), [], 'turning round in view is fine')
+  const round = (gap) => [
+    [0, 0],
+    [3, 0],
+    [3, 3],
+    [0, gap],
+  ]
+  assert.deepEqual(loop(round(0)), [], 'a closed round has no seam')
+  assert.deepEqual(loop(round(0.3)), ['frame', 'frame'], 'a gap of ten pixels is a jump')
 })
 
 test('the painterly picture grows by whole device pixels and keeps its CSS width whole at every pixel ratio', () => {
@@ -154,6 +224,21 @@ test('the painterly picture grows by whole device pixels and keeps its CSS width
   }
 })
 
+test('a ground shape measures the same whether its outline repeats the first point or not', () => {
+  const open = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ]
+  const closed = [...open, open[0]]
+  const at = (x, z) => [polySdf(open, x, z), polySdf(closed, x, z)]
+  assert.deepEqual(at(0, 0), [-1, -1])
+  assert.deepEqual(at(0.75, 0.25), [-0.25, -0.25])
+  assert.deepEqual(at(3, 0), [2, 2])
+  assert.deepEqual(at(-4, -5), [5, 5], 'the repeated corner itself is the nearest point')
+})
+
 // A scene author has no other list of names, and a name that is missing there is as good as not built.
 test('the painterly scene reference names every key, option, material, sprite, pose, tool, bone and prop', () => {
   const engine = (file) => readFileSync(path.join(PAINTERLY, 'starter/engine', file), 'utf8')
@@ -161,26 +246,39 @@ test('the painterly scene reference names every key, option, material, sprite, p
   const quoted = (text) => [...text.matchAll(/'(?<words>[^']+)'/g)].flatMap((m) => m.groups.words.split(' '))
   const named = (text, pattern) => [...text.matchAll(pattern)].map((m) => m.groups.name)
   const entry = /^ {2}(?<name>\w+)[(:]/gm
+  // A list written into the call itself: onlyKnown(o, ['texel', 'lift', 'e'], 'sign option')
+  const inline = (file, kind) => quoted(engine(file).split(`], '${kind}')`)[0].split('onlyKnown(').at(-1))
   const known = {
-    'recipe key': quoted(list('stage.js', 'KEYS')),
-    'kit option': quoted(list('kit.js', 'OPTIONS')),
-    material: named(list('kit.js', 'MATERIALS'), entry),
-    sprite: named(engine('flora.js'), /(?:s\.add\(|^ {4}\[)'(?<name>\w+)', -?\d/gm),
-    'actor option': [...quoted(list('actors.js', 'BASE')), ...quoted(list('actors.js', 'COSTUME'))],
-    bone: named(list('actors.js', 'BONES'), /^ {2}\['(?<name>\w+)'/gm),
-    tool: named(list('actors.js', 'TOOLS'), entry),
-    pose: named(list('actors.js', 'POSES'), entry),
-    prop: named(engine('props.js'), /^export (?:const|function) (?<name>\w+)/gm),
+    'Recipe keys': { 'recipe key': quoted(list('stage.js', 'KEYS')) },
+    'Solid geometry': {
+      'kit option': quoted(list('kit.js', 'OPTIONS')),
+      'sign option': inline('kit.js', 'sign option'),
+      material: named(list('kit.js', 'MATERIALS'), entry),
+    },
+    'Plants and cards': {
+      sprite: named(engine('flora.js'), /(?:s\.add\(|^ {4}\[)'(?<name>\w+)', -?\d/gm),
+      'card option': inline('flora.js', 'card option'),
+      'plant option': ['PLANT', 'CROWN'].flatMap((name) => quoted(list('flora.js', name).split('\n')[0])),
+    },
+    Props: { prop: named(engine('props.js'), /^export (?:const|function) (?<name>\w+)/gm) },
+    Figures: {
+      'actor option': [...quoted(list('actors.js', 'BASE')), ...quoted(list('actors.js', 'COSTUME'))],
+      bone: named(list('actors.js', 'BONES'), /^ {2}\['(?<name>\w+)'/gm),
+      tool: named(list('actors.js', 'TOOLS'), entry),
+      pose: named(list('actors.js', 'POSES'), entry),
+    },
+    Effects: { 'effect option': inline('stage.js', 'effect option') },
   }
   const reference = readFileSync(path.join(PAINTERLY, 'references/scene-recipe.md'), 'utf8')
-  const code = new Set([...reference.matchAll(/```[\s\S]*?```|`[^`]+`/g)].flatMap(([span]) => span.match(/\w+/g) ?? []))
-  for (const [kind, names] of Object.entries(known)) {
-    assert.ok(names.length > 8, `only ${names.length} found for ${kind}`)
-    assert.deepEqual(
-      names.filter((name) => name && !code.has(name)),
-      [],
-      `${kind} missing in the reference`,
-    )
+  for (const [heading, kinds] of Object.entries(known)) {
+    // The name has to stand in code, in the part that is about it: "uv run" explains no option.
+    const part = reference.split(`\n## ${heading}`)[1].split('\n## ')[0]
+    const code = new Set([...part.matchAll(/```[\s\S]*?```|`[^`]+`/g)].flatMap(([span]) => span.match(/\w+/g) ?? []))
+    for (const [kind, names] of Object.entries(kinds)) {
+      assert.ok(names.length > 2, `only ${names.length} found for ${kind}`)
+      const missing = names.filter((name) => name && !code.has(name))
+      assert.deepEqual(missing, [], `${kind} missing under "${heading}" in the reference`)
+    }
   }
 })
 

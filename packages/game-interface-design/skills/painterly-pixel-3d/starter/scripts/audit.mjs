@@ -5,10 +5,11 @@ import process from 'node:process'
 import { spriteSheet } from '../engine/flora.js'
 import { MAX_LIGHTS, Stage } from '../engine/stage.js'
 import { contacts } from './contacts.mjs'
+import { sceneName } from './options.mjs'
 
 const SCENES = new URL('../scenes/', import.meta.url)
-const all = readdirSync(SCENES).flatMap((file) => /^(?<name>[\w-]+)\.js$/.exec(file)?.groups.name ?? [])
-const names = process.argv.length > 2 ? process.argv.slice(2) : all
+const all = readdirSync(SCENES).flatMap((file) => /^(?<name>[^.]+)\.js$/.exec(file)?.groups.name ?? []) // no palettes
+const names = (process.argv.length > 2 ? process.argv.slice(2) : all).map((name) => sceneName([name]))
 const sprites = spriteSheet()
 
 for (const name of names) {
