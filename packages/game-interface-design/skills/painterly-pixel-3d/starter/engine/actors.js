@@ -1,32 +1,19 @@
-// Rigid-bound characters: every vertex follows one bone, poses are stepped like hand-made frames.
-import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
+// Rigid-bound characters: every vertex follows one bone. acting.js says what they do, rig.js where that puts the bones.
+import { POSES, TWEAKS } from './acting.js'
 import { lookUp, onlyKnown } from './check.js'
 import { Kit } from './kit.js'
 import { TAU } from './math.js'
+import { ID } from './rig.js'
 
-const BASE = 'kind pose pos path speed start loop yaw y flat scale steps rate phase toolR toolL tweak parts'.split(' ')
+const BASE =
+  'kind pose pos path speed start loop wait yaw y flat scale rate phase look seated desk toolR toolL tweak parts'.split(
+    ' ',
+  )
 const COSTUME = {
   human: 'skin top legs hair shoes eye long bun hood cap beanie open bare gloves scarf coat skirt pack packTrim',
   robot: 'shell trim boots glow cuff pack box hat band towel',
 }
 
-// name, parent, offset from the parent joint in metres. Characters face +z, their left is +x.
-const BONES = [
-  ['hips', -1, [0, 0.86, 0]],
-  ['torso', 0, [0, 0.07, 0]],
-  ['head', 1, [0, 0.47, 0]],
-  ['armL', 1, [0.2, 0.39, 0]],
-  ['foreL', 3, [0, -0.26, 0]],
-  ['armR', 1, [-0.2, 0.39, 0]],
-  ['foreR', 5, [0, -0.26, 0]],
-  ['thighL', 0, [0.088, -0.02, 0]],
-  ['shinL', 7, [0, -0.4, 0]],
-  ['thighR', 0, [-0.088, -0.02, 0]],
-  ['shinR', 9, [0, -0.4, 0]],
-  ['toolR', 6, [0, -0.27, 0]],
-  ['toolL', 4, [0, -0.27, 0]],
-]
-const ID = Object.fromEntries(BONES.map(([n], i) => [n, i]))
 const on = (k, bone, fn) => {
   k.bone = ID[bone]
   fn(k)
@@ -120,8 +107,8 @@ function robot(o) {
     k.sphere(0, 0.005, 0.014, 0.056, trim)
     k.limb([0, -0.06, 0], [0, -0.2, 0], 0.05, 0.054, shell)
     k.cyl(0, -0.37, 0, 0.058, 0.07, 0.17, boots)
-    k.rbox(0, -0.4, 0.04, 0.12, 0.085, 0.23, 0.035, boots)
   })
+  both(k, 'foot', () => k.rbox(0, -0.035, 0.04, 0.12, 0.085, 0.23, 0.035, boots))
   return k
 }
 
@@ -169,10 +156,8 @@ function human(o) {
     k.sphere(0, -0.245, 0, 0.045, o.gloves ?? skin)
   })
   both(k, 'thigh', () => k.limb([0, -0.01, 0], [0, -0.38, 0], 0.088, 0.066, legs, { m: 'cloth' }))
-  both(k, 'shin', () => {
-    k.limb([0, -0.01, 0], [0, -0.35, 0], 0.066, 0.055, legs, { m: 'cloth' })
-    k.rbox(0, -0.4, 0.045, 0.115, 0.09, 0.25, 0.035, shoes)
-  })
+  both(k, 'shin', () => k.limb([0, -0.01, 0], [0, -0.35, 0], 0.066, 0.055, legs, { m: 'cloth' }))
+  both(k, 'foot', () => k.rbox(0, -0.035, 0.045, 0.115, 0.09, 0.25, 0.035, shoes))
   return k
 }
 
@@ -224,158 +209,21 @@ export const TOOLS = {
   bag(k) {
     k.rbox(0, -0.18, 0, 0.2, 0.26, 0.11, 0.03, '#e8ecea')
   },
-}
-
-// Poses return [rx, ry, rz] per bone; hips may add [dx, dy, dz]. Those that take a gait fill the hands and leave the
-// legs to it: walking on a path, standing without one.
-const swing = (p, a, lift) => ({
-  thighL: [-a * Math.sin(p), 0, 0],
-  thighR: [a * Math.sin(p), 0, 0],
-  shinL: [0.1 + lift * Math.max(0, Math.cos(p)) ** 1.4, 0, 0],
-  shinR: [0.1 + lift * Math.max(0, -Math.cos(p)) ** 1.4, 0, 0],
-})
-export const POSES = {
-  walk: (p) => ({
-    ...swing(p, 0.5, 0.95),
-    hips: [0, 0.07 * Math.sin(p), 0, 0, Math.abs(Math.cos(p)) * 0.032 - 0.02, 0],
-    torso: [0.05, -0.12 * Math.sin(p), 0],
-    armL: [0.48 * Math.sin(p), 0, 0.1],
-    armR: [-0.48 * Math.sin(p), 0, -0.1],
-    foreL: [-0.34, 0, 0],
-    foreR: [-0.34, 0, 0],
-  }),
-  carry: (p, gait) => ({
-    ...gait(p),
-    armR: [-0.55, 0, -0.1],
-    foreR: [-1.0, 0, 0],
-    armL: [-0.55, 0, 0.1],
-    foreL: [-1.0, 0.25, 0],
-    toolR: [1.5, 0, 0],
-  }),
-  shamble: (p) => ({
-    ...swing(p, 0.3, 0.45),
-    hips: [0, 0.14 * Math.sin(p), 0.05, 0.02 * Math.sin(p), -0.03, 0],
-    torso: [0.26, 0.1 * Math.sin(p), 0.09 * Math.sin(p)],
-    head: [-0.1, 0.1, 0.32],
-    armL: [-1.15 + 0.08 * Math.sin(p * 2), 0, 0.1],
-    armR: [-0.3, 0, -0.18],
-    foreL: [-0.45, 0, 0],
-    foreR: [-0.25, 0, 0],
-  }),
-  idle: (p) => ({
-    hips: [0, 0, 0, 0, Math.sin(p) > 0.3 ? -0.012 : 0, 0],
-    torso: [0.02, 0, 0],
-    armL: [0.06, 0, 0.13],
-    armR: [0.06, 0, -0.13],
-    foreL: [-0.22, 0, 0],
-    foreR: [-0.22, 0, 0],
-    thighL: [0, 0, 0.04],
-    thighR: [0, 0, -0.04],
-  }),
-  hold: (p, gait) => ({ ...gait(p), armR: [-0.62, 0, -0.12], foreR: [-0.95, 0, 0], toolR: [1.4, 0, 0] }),
-  hoeing: (p) => {
-    const s = (1 - Math.cos(p)) / 2
-    return {
-      hips: [0.18, 0, 0, 0, -0.06, 0],
-      torso: [0.5 - s * 0.35, 0, 0],
-      head: [0.1, 0, 0],
-      armR: [-1.0 - s * 1.0, 0, 0.22],
-      foreR: [-0.5, 0, 0.15],
-      armL: [-1.15 - s * 1.0, 0, -0.35],
-      foreL: [-0.35, 0, -0.3],
-      toolR: [0.55, 0, 0.1],
-      thighL: [-0.45, 0, 0.06],
-      shinL: [0.35, 0, 0],
-      thighR: [0.12, 0, -0.06],
-      shinR: [0.16, 0, 0],
-    }
+  phone(k) {
+    k.box(0, 0.035, 0.012, 0.075, 0.14, 0.018, '#23262f')
+    k.box(0, 0.035, 0, 0.058, 0.115, 0.012, '#bfe3f2', { e: 0.9 })
   },
-  water: (p) => ({
-    ...POSES.idle(p),
-    torso: [0.3, 0, 0],
-    armR: [-0.85, 0, -0.05],
-    foreR: [-0.3, 0, 0],
-    toolR: [1.0 + 0.1 * Math.sin(p * 2), 0, 0],
-    head: [0.15, 0, 0],
-  }),
-  sit: (p) => ({
-    hips: [0, 0, 0, 0, -0.41, 0],
-    torso: [0.12 + (Math.sin(p) > 0.4 ? 0.02 : 0), 0, 0],
-    head: [0.1, 0, 0],
-    thighL: [-1.5, 0, 0.12],
-    thighR: [-1.5, 0, -0.12],
-    shinL: [1.45, 0, 0],
-    shinR: [1.45, 0, 0],
-    armL: [-0.55, 0, 0.1],
-    armR: [-0.55, 0, -0.1],
-    foreL: [-0.75, 0, -0.2],
-    foreR: [-0.75, 0, 0.2],
-  }),
-  crouch: (p) => ({
-    hips: [0.2, 0, 0, 0, -0.4, 0],
-    torso: [0.32, 0, 0],
-    thighL: [-1.75, 0, 0.1],
-    shinL: [1.95, 0, 0],
-    thighR: [-0.35, 0, -0.1],
-    shinR: [1.9, 0, 0],
-    armL: [-0.95, 0, 0.1],
-    armR: [-1.0 + 0.12 * Math.sin(p), 0, -0.1],
-    foreL: [-0.5, 0, 0],
-    foreR: [-0.4, 0, 0],
-  }),
-  sweep: (p) => ({
-    ...POSES.idle(p),
-    torso: [0.28, 0.3 * Math.sin(p), 0],
-    armR: [-0.75, 0.15 * Math.sin(p), 0.1],
-    foreR: [-0.55, 0, 0.3],
-    armL: [-1.05, 0, -0.35],
-    foreL: [-0.75, 0, -0.45],
-    toolR: [1, 0, 0.1 * Math.sin(p) - 0.2], // 0.95 m below the hand stays on the floor through the whole stroke
-    head: [0.15, 0, 0],
-    thighL: [-0.28, 0, 0.06],
-    shinL: [0.22, 0, 0],
-    thighR: [0.18, 0, -0.06],
-  }),
-  umbrella: (p, gait) => ({ ...gait(p), armR: [-0.5, 0, -0.05], foreR: [-1.5, 0, 0], toolR: [2.0, 0, 0] }),
-  aim: (p) => ({
-    ...POSES.idle(p),
-    armR: [-1.1, 0, 0.1],
-    foreR: [-0.9, 0, 0.2],
-    armL: [-1.0, 0, -0.3],
-    foreL: [-1.0, 0, -0.35],
-    toolR: [0.4, 0, 0],
-    torso: [0.08, 0.25, 0],
-  }),
 }
 
 // The figure's mesh. Also the place where a misspelt option, pose, tool or bone is caught.
 export function actorKit(o) {
   const kind = o.kind ?? 'human'
   onlyKnown(o, [...BASE, ...lookUp(COSTUME, kind, 'actor kind').split(' ')], `${kind} option`)
-  onlyKnown(o.tweak ?? {}, Object.keys(ID), 'bone in tweak')
+  onlyKnown(o.tweak ?? {}, Object.keys(TWEAKS), 'part in tweak')
   onlyKnown(o.parts ?? {}, Object.keys(ID), 'bone in parts')
   lookUp(POSES, o.pose ?? 'idle', 'pose')
   const k = kind === 'robot' ? robot(o) : human(o)
   ;['toolR', 'toolL'].filter((hand) => o[hand]).forEach((hand) => on(k, hand, lookUp(TOOLS, o[hand], 'tool')))
   Object.entries(o.parts ?? {}).forEach(([bone, draw]) => on(k, bone, draw))
   return k
-}
-
-const E = new Euler(0, 0, 0, 'YXZ')
-const Q = new Quaternion()
-const ONE = new Vector3(1, 1, 1)
-const V = new Vector3()
-
-export const newSkeleton = () => BONES.map(() => new Matrix4())
-
-// Writes the figure's pose at a phase (radians) into its bone matrices. root is a Vector3 in metres.
-export function poseActor(actor, bones, root, yaw, phase) {
-  const pose = { ...POSES[actor.pose](phase, actor.path ? POSES.walk : POSES.idle), ...actor.tweak }
-  const size = new Vector3(actor.scale, actor.scale, actor.scale)
-  const base = new Matrix4().compose(root, Q.setFromEuler(E.set(0, yaw, 0)), size)
-  BONES.forEach(([name, parent, off], i) => {
-    const [rx = 0, ry = 0, rz = 0, dx = 0, dy = 0, dz = 0] = pose[name] ?? []
-    bones[i].compose(V.set(off[0] + dx, off[1] + dy, off[2] + dz), Q.setFromEuler(E.set(rx, ry, rz)), ONE)
-    bones[i].premultiply(parent < 0 ? base : bones[parent])
-  })
 }

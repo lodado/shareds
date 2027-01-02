@@ -1,17 +1,16 @@
 // What a still frame does not show: figures that walk into each other, into walls or bushes, or stand in them, and
 // walks that start over in view. Reads a built Stage as plain data, so it needs no browser and no GPU.
-import { period, place, WALK } from '../engine/motion.js'
+import { floorAt, isRound, period, place, WALK } from '../engine/motion.js'
 
 const RAD = Math.PI / 180
 const BODY = { half: 0.2, knee: 0.4, hip: 0.8, shoulder: 1.5, head: 1.9, reach: 0.6 } // metres; reach: open umbrella
 const SPINE = 0.08 // metres: half of what counts of a figure on the spot, which may lean on things
-const RESTS = ['sit', 'crouch'] // these touch what they rest on
+const RESTS = ['sit', 'crouch'] // these, and whoever is seated, touch what they rest on
 const CLOSE = 0.5 // metres between two figures when one of them walks
 const TOUCH = 0.25 // and between two on the spot, who may sit side by side
 const WATCH = 3600 // seconds: rounds of different length bring two figures together late
 const TICK = 0.25 // seconds between two looks at a pair
 const STEP = 0.2 // metres between two samples of a walk
-const SEAM = 0.1 // metres between the two ends of a closed round, about one frame of walking
 const LEAVES = 2 // a figure may brush past this many cards
 const TURNS = [-30, -20, -10, 0, 10, 20, 30] // degrees, the range of the viewer
 const FRAME = { halfWidth: 352, halfHeight: 180 } // pixels; the viewer shows 704 x 360 at most
@@ -20,9 +19,11 @@ const AXES = [0, 1, 2]
 const name = (stage, i) => `#${i + 1} ${stage.actors[i].pose}`
 const at = (x, z) => `(${x.toFixed(1)}, ${z.toFixed(1)})`
 
+const floor = (stage, actor, x, z) => floorAt(actor, x, z, (...point) => stage.ground(...point))
+
 function feet(stage, actor, t) {
   const { x, z } = place(actor, t)
-  return [x, (actor.y ?? 0) + (actor.flat ? 0 : stage.ground(x, z)), z]
+  return [x, floor(stage, actor, x, z), z]
 }
 
 // Where a figure stands at every tick.
@@ -138,8 +139,7 @@ function obstacles(stage, { pos, leaves }, i) {
 function visible(stage, actor, [x, z], turn) {
   const { cam } = stage
   const [a, p] = [(cam.yaw + turn) * RAD, cam.pitch * RAD]
-  const floor = (actor.y ?? 0) + (actor.flat ? 0 : stage.ground(x, z))
-  const [dx, dy, dz] = [x - cam.target[0], floor - cam.target[1], z - cam.target[2]]
+  const [dx, dy, dz] = [x, floor(stage, actor, x, z), z].map((v, c) => v - cam.target[c])
   const right = (dx * Math.cos(a) - dz * Math.sin(a)) * cam.ppm
   const up = (dy * Math.cos(p) - (dx * Math.sin(a) + dz * Math.cos(a)) * Math.sin(p)) * cam.ppm
   const inside = Math.abs(right) < FRAME.halfWidth + BODY.reach * cam.ppm && up < FRAME.halfHeight
@@ -149,11 +149,8 @@ function visible(stage, actor, [x, z], turn) {
 // Without 'bounce' a walk jumps from its last point to its first. Nobody may see that, whichever way the view turns.
 function jumps(stage, i) {
   const actor = stage.actors[i]
-  if (!actor.path) return []
-  const ends = [actor.path[0], actor.path.at(-1)]
-  const closed = Math.hypot(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]) < SEAM
-  if (actor.loop === 'bounce' || closed) return []
-  return ends.flatMap((end, k) => {
+  if (!actor.path || actor.loop === 'bounce' || isRound(actor.path)) return []
+  return [actor.path[0], actor.path.at(-1)].flatMap((end, k) => {
     const turns = TURNS.filter((turn) => visible(stage, actor, end, turn))
     if (turns.length === 0) return []
     const what = `${k === 0 ? 'appears' : 'vanishes'} in view at ${at(...end)}`
@@ -162,7 +159,8 @@ function jumps(stage, i) {
 }
 
 export function contacts(stage) {
-  const upright = stage.actors.flatMap(({ path, pose }, i) => (path || !RESTS.includes(pose) ? [i] : []))
+  const rests = ({ path, pose, seated }) => !path && (seated || RESTS.includes(pose))
+  const upright = stage.actors.flatMap((actor, i) => (rests(actor) ? [] : [i]))
   const around = surroundings(stage)
   return [...meetings(stage), ...upright.flatMap((i) => [...obstacles(stage, around, i), ...jumps(stage, i)])]
 }

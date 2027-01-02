@@ -23,7 +23,8 @@ export function rng(seed) {
   return r
 }
 
-const h2 = (x, y) => {
+// A number from 0 to 1 for two whole numbers, always the same one.
+export const hash = (x, y) => {
   let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)
   h = Math.imul(h ^ (h >>> 13), 1274126177)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
@@ -36,7 +37,7 @@ export function vnoise(x, y) {
   const fy = y - yi
   const ux = fx * fx * (3 - 2 * fx)
   const uy = fy * fy * (3 - 2 * fy)
-  return lerp(lerp(h2(xi, yi), h2(xi + 1, yi), ux), lerp(h2(xi, yi + 1), h2(xi + 1, yi + 1), ux), uy)
+  return lerp(lerp(hash(xi, yi), hash(xi + 1, yi), ux), lerp(hash(xi, yi + 1), hash(xi + 1, yi + 1), ux), uy)
 }
 
 export function fbm(x, y, oct = 4) {

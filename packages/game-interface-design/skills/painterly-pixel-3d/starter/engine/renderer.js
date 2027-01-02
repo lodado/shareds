@@ -33,14 +33,14 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three'
-import { newSkeleton, poseActor } from './actors.js'
 import { spriteSheet, tuftSheet } from './flora.js'
-import { clamp, hex, RAD, TAU, toLinear } from './math.js'
-import { place, WALK } from './motion.js'
+import { clamp, hex, RAD, toLinear } from './math.js'
 import { paletteCube } from './palette.js'
+import { newSkeleton, poseActor } from './rig.js'
 import { loadShaders } from './shaders.js'
 import { MAX_LIGHTS, Stage } from './stage.js'
 
+const POSES_PER_SECOND = 12
 const SHADOW = 2048
 const CONTROL = 256 // texels along one side of the baked control and height maps
 const FLAT_LIGHT = 0.55 // ambient occlusion when a recipe names none
@@ -473,18 +473,17 @@ export class View {
     uLVP.value.set(...sunRow(sunRight, fit), ...sunRow(sunUp, fit), ...sunRow(sun, -1 / 60), 0, 0, 0, 1)
   }
 
-  // Poses step a few times per cycle and the root lands on whole pixels, like frames drawn by hand.
+  // Figures move twelve times a second whatever the frame rate, body and legs in the same step, like frames drawn by hand.
   moveActors(t) {
-    const { ppm } = this.stage.cam
+    const { ppm, pitch } = this.stage.cam
     const axes = [this.shared.uR.value, this.shared.uU.value]
-    this.figures.forEach(({ actor, bones }) => {
-      const { x, z, yaw } = place(actor, t)
-      const root = new Vector3(x, (actor.y ?? 0) + (actor.flat ? 0 : this.stage.ground(x, z)), z)
-      axes.forEach((axis) => root.addScaledVector(axis, Math.round(root.dot(axis) * ppm) / ppm - root.dot(axis)))
-      const cycle = actor.path ? (t * (actor.speed ?? WALK)) / (1.25 * actor.scale) : t * 0.4 * actor.rate
-      const phase = (Math.floor((cycle + actor.phase) * actor.steps) / actor.steps) * TAU
-      poseActor(actor, bones, root, yaw, phase)
-    })
+    const snap = (v) => {
+      axes.forEach((axis) => v.addScaledVector(axis, Math.round(v.dot(axis) * ppm) / ppm - v.dot(axis)))
+      return v
+    }
+    const env = { snap, unit: 1 / (ppm * Math.cos(pitch * RAD)), ground: (x, z) => this.stage.ground(x, z) }
+    const beat = Math.floor(t * POSES_PER_SECOND + 1e-6) / POSES_PER_SECOND
+    this.figures.forEach(({ actor, bones }) => poseActor(actor, bones, beat, env))
   }
 
   setLights() {
