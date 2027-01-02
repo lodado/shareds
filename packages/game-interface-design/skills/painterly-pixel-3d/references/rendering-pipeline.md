@@ -34,7 +34,8 @@ target += U · (round(dot(target, U) · ppm) / ppm - dot(target, U))
 ```
 
 - Snap the camera on `R` and `U` only. Snapping depth moves shadows.
-- Snap character roots the same way, so a walking character moves in whole pixels.
+- Snap the hips and the planted soles of a character the same way, not its root: the body moves in whole pixels over a
+  foot that keeps its own.
 - Snap card and particle anchors in clip space: `floor((clip.xy · 0.5 + 0.5) · resolution)`, then add the
   sprite offset in whole pixels. One texel then always lands on one pixel.
 - For smooth scrolling, render one extra pixel per side and shift the upscaled image by the sub-pixel

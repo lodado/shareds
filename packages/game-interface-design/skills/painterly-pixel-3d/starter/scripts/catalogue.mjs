@@ -10,8 +10,8 @@ const { values: o } = parseArgs({ options: { out: text('shots'), software: flag 
 
 // Runs inside the page. Resolves to [name, PNG data URL] pairs.
 async function draw() {
-  const [{ createEngine, View }, { lookUp }, { MATERIALS }, { POSES, TOOLS }, flora, props] = await Promise.all(
-    ['renderer', 'check', 'kit', 'actors', 'flora', 'props'].map((name) => import(`/engine/${name}.js`)),
+  const [{ createEngine, View }, { lookUp }, { MATERIALS }, { TOOLS }, { POSES }, flora, props] = await Promise.all(
+    ['renderer', 'check', 'kit', 'actors', 'acting', 'flora', 'props'].map((name) => import(`/engine/${name}.js`)),
   )
   const [width, height, zoom] = [640, 360, 2]
   const engine = await createEngine()
@@ -86,8 +86,10 @@ async function draw() {
   const unseen = Object.keys(props).filter((name) => !Object.hasOwn({ ...small, ...big }, name))
   if (unseen.length > 0) throw new Error(`The catalogue has no example of ${unseen.join(', ')}`)
   const example = (table) => (stage, name, x, z) => lookUp(table, name, 'example')(stage, x, z)
+  const pairs = { hold: 'mug', carry: 'basket', umbrella: 'umbrella', hoeing: 'hoe', water: 'can', sweep: 'broom' }
   const figure = (stage, name, x, z) => {
-    const more = Object.hasOwn(POSES, name) ? { pose: name } : { pose: 'hold', toolR: name.split(' ')[1] }
+    const posed = { pose: name, toolR: pairs[name] }
+    const more = Object.hasOwn(POSES, name) ? posed : { pose: 'hold', toolR: name.split(' ')[1] }
     stage.actor({ pos: [x, z], yaw: 0.5, ...(name === 'robot' ? { kind: 'robot' } : more) })
   }
 

@@ -61,14 +61,47 @@ Vary value by board, brick or tile. Per-pixel noise is the main cause of an unpl
 
 ## Characters
 
-- Rigid parts on a small rig; 13 bones are enough (hips, torso, head, two-part arms and legs, two tool
-  sockets). Separate silhouettes by costume: hat, pack, apron, skirt, hood, tool.
+- Rigid parts on a small rig; 15 bones are enough (hips, torso, head, two-part arms, two-part legs with a foot,
+  two tool sockets). Separate silhouettes by costume: hat, pack, apron, skirt, hood, tool.
 - Light shells over dark joints for robots; for people, a top, legs and hair that differ by at least 30 luma.
-- Eight steps per walk cycle with a cycle length of 1.25 m, so feet do not slide. Idle moves one part only.
 - Pose for the camera: arms away from the torso, tools crossing open ground, faces turned within 60° of the
   camera.
 - Animals need one identifying exaggeration, such as antlers, ear size or neck length, and legs at least 2 px
   wide.
+
+## Character animation
+
+The starter holds these values; on another engine they are the targets to set up and to check against.
+
+- **Timing.** Twelve poses a second, on twos at 24 fps, with body and legs on the same tick. Every pose is a function of
+  the second and of a seed per figure, so a frame can be drawn again exactly.
+- **Foot planting.** Lay the footprints along the path first, 6 cm beside the middle line. A stance foot is locked to its
+  print, the swing foot travels to the next one, and a two-bone IK solves the leg. Step length is
+  `√(0.39 · speed)` m for an adult: 0.44 at 0.5 m/s, 0.56 at 0.8, 0.74 at 1.4. Both feet are down for 24% of a step.
+- **Foot roll.** At 0.8 m/s: heel strike with the toes up by 16°, foot flat after a fifth of a step, heel off, toe-off with
+  the heel up by 50°, a lift of 8 cm right after it and 5 cm in passing. The knee is bent by 10–25° at heel strike, more
+  at a faster pace, and by 55–65° in the swing. Bent further at heel strike, the hips are too low or the steps too long.
+- **Hips and shoulders.** The hips are as high as the straighter leg allows: they drop after heel strike and rise by 2 cm at
+  0.8 m/s and 6 cm at 1.4. They swing 3 cm over the stance foot and drop by 3° on the other side. Shoulders turn
+  against the hips, arms swing against the legs, and the forearm drags behind the elbow.
+- **Turns.** Round a corner from 0.8 m before the point. The head leads by 0.4 s, then the shoulders, then the feet.
+  Somebody who turns back stops, looks round and takes four steps on the spot. No turn is faster than 15° from one picture
+  to the next: a right angle holds that up to 1.6 m/s, a corner of 120° up to 0.8. A right angle needs 1 m to the next one,
+  or to the end of the path, at 0.8 m/s and 1.6 m at 1.6.
+- **Moving hold.** People who wait are still in 55–85% of the pictures, least with a mug, most on a seat. What moves, moves
+  alone and eases in and out: the weight goes to the other leg every 6 s (hip up on that side, shoulders against it), a
+  look is held for 3 s and turned in 0.3 s, the arms take another posture every 11 s, a breath lifts the chest by one
+  pixel.
+- **Eyes.** The head follows a point as far as 77° to either side and lets go of it when it gets behind the shoulder, over
+  125°. Without that it whips from one side to the other.
+- **Tools.** The tool decides the grip and both hands stay on a long handle, clear of the chest. A stroke is anticipation,
+  strike, a hold at the contact, recovery: 2.5 s for a hoe, 2 s for a broom. The edge of a hoe looks at the ground ahead and
+  then at the feet; the strike ends on the ground, 0.7–0.9 m ahead. At rest the long tool is fixed to the ground and the
+  hand is solved onto its handle: a tool that follows the hand moves with every breath.
+- **Conversation.** One after the other speaks for 4–5 s with the hands between belt and chin, a new gesture each second;
+  the others turn their heads to the speaker up to half a second late, and nod. Nobody speaks twice in a row.
+- **Variety.** Seed sway, arm swing, foot roll and lean per figure, by up to a quarter, and the moment at which each rhythm
+  begins. Two figures in step look copied.
 
 ## Signs and lettering
 
@@ -89,6 +122,6 @@ Keep the densest cluster next to the focal point and stop adding when the thumbn
 | Static triangles    | 12,000–38,000                                       |
 | Cards               | 45–4,700                                            |
 | Grass instances     | 36,000–58,000, mostly rejected in the vertex shader |
-| Animated characters | 3–13 rigs of 13 bones                               |
+| Animated characters | 3–13 rigs of 15 bones                               |
 | Practical lights    | 0–17                                                |
 | Palette             | 80–96 colours                                       |

@@ -1,7 +1,8 @@
 # Art bible: reference breakdown and visual targets
 
 The art bible turns a look into numbers the build can be checked against. Fill it before the blockout and
-update it only through a gate decision, never silently during production.
+update it only through a gate decision, never silently during production. For one scene on the starter it is the
+comment at the head of `scenes/<name>.js`; several scenes that belong together share one document.
 
 ## 1. Prepare the calibration frame
 

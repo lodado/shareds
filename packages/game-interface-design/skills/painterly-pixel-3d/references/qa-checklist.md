@@ -10,7 +10,7 @@ engine, `measure.py frame.png --ids ids.png --check` judges rows three to seven.
 
 | Check            | Method                                                                                                                            | Pass                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Contacts         | every path for one round and every standing figure against walls, glass and plants, every pair for an hour                        | 0 problems                                        |
+| Contacts         | every path for one round and every standing figure against walls, glass and plants, every pair for an hour, every corner          | 0 problems                                        |
 | Same picture     | the same second drawn twice, and drawn by a recipe built twice, on the same GPU                                                   | 0 different pixels                                |
 | Silhouette step  | every character in the hero frame                                                                                                 | ≥ 18, median ≥ 30 or the reference's              |
 | Dark pixels      | share under luma 45                                                                                                               | ≤ 30%                                             |
@@ -18,7 +18,8 @@ engine, `measure.py frame.png --ids ids.png --check` judges rows three to seven.
 | Orphan pixels    | share that differs from all eight neighbours                                                                                      | ≤ 1%                                              |
 | Colour count     | unique colours in the final frame                                                                                                 | ≤ 96                                              |
 | Character height | figures sheet and the printed heights: standing adults that nothing covers and that hold nothing above the head or below the feet | 40–56 px                                          |
-| Animation loop   | the four seconds on the sheet; a long round with `shot.mjs --t 0,2,4,6,8,10`                                                      | no sliding, no covered hero                       |
+| Animation loop   | the four seconds on the sheet; a long round with `shot.mjs --t 0,2,4,6,8,10`                                                      | no covered hero                                   |
+| Character motion | a walker and a figure on the spot in the viewer, half a minute each; doubtful pictures with `shot.mjs --t 3,3.09,3.17 --zoom 5`   | feet planted, no spin, who waits is mostly still  |
 | Render layers    | the layers on the sheet; judge `lighting` on dry ground, water and fog distort it                                                 | each reads by itself, every figure casts a shadow |
 | Turntable        | the four angles on the sheet, then `shot.mjs --turn=-30,-20,-10,0,10,20,30`                                                       | no gaps, no holes, no swimming texture            |
 | Palette          | `shot.mjs --view raw,final`, one over the other at 100%                                                                           | no visible hue shift                              |
@@ -68,6 +69,9 @@ this order:
 | Ripples lie diagonally after turning                 | noise aligned to world axes                                                   | align it to the camera's right axis                                                                                |
 | Texture swims while the camera moves                 | camera not snapped to the pixel grid                                          | snap the target on the screen axes                                                                                 |
 | A character walks through a car or another character | only a few frames were looked at                                              | audit the whole path, separate the lanes                                                                           |
+| Feet slide                                           | the legs follow a clock, or the root moves without them                       | lock the stance foot to its footprint and solve the leg to it                                                      |
+| Everybody fidgets, or moves in step                  | sine waves on every part, one period for all                                  | moving holds: one thing moves, then rests for 3–11 s; a seed per figure                                            |
+| A figure creeps on bent knees                        | hips too low, or steps too long for the speed                                 | hips as high as the straighter leg allows, step length from the speed                                              |
 | Uneven pixel sizes                                   | fractional upscale                                                            | integer factor, change the visible width                                                                           |
 | One column of pixels is narrower than the rest       | the frame's size is fractional in CSS pixels, or the pixel ratio was emulated | choose a visible width that keeps the size whole; shoot at a real scale factor                                     |
 

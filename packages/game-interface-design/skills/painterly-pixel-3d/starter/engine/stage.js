@@ -1,10 +1,11 @@
 // What a recipe's build(), update() and fx() receive. Nothing here needs a GPU, so tools can build a scene in Node.
+import { converse } from './acting.js'
 import { actorKit } from './actors.js'
-import { checkPane, lookUp, onlyKnown, onlyNumbers } from './check.js'
+import { checkActor, checkPane, lookUp, onlyKnown, onlyNumbers } from './check.js'
 import { Cards } from './flora.js'
 import { Kit } from './kit.js'
 import { RAD, rgb, TAU, toLinear } from './math.js'
-import { pathLength } from './motion.js'
+import { floorAt, place, schedule } from './motion.js'
 
 export const MAX_LIGHTS = 24
 const MAX_ACTORS = 63 // the id layer stores (index + 1) / 64 in eight bits
@@ -125,26 +126,29 @@ export class Stage {
     }
   }
 
-  // A figure with one pose loop, standing at pos or walking along path.
+  // A figure in one pose, standing at pos or walking along path.
   actor(o) {
     if (this.actors.length === MAX_ACTORS) throw new Error(`A scene holds ${MAX_ACTORS} actors at most`)
-    const defaults = { pose: o.path ? 'walk' : 'idle', pos: [0, 0], yaw: 0, scale: 1, rate: 1, steps: 8 }
+    const defaults = { pose: o.path ? 'walk' : 'idle', pos: [0, 0], yaw: 0, scale: 1, rate: 1 }
     const actor = { ...defaults, phase: this.actors.length * 1.7, ...o, kit: actorKit(o) }
-    const { path, pos, y = 0, yaw, scale, rate, steps, phase, speed = 1, start = 0, loop } = actor
-    for (const [x, z, ...more] of path ?? [pos]) {
-      if (more.length > 0) throw new Error('An actor stands at [x, z]: its height is the key y')
-      onlyNumbers([x, z, y, yaw, scale, rate, steps, phase], 'An actor, [x, z, y, yaw, scale, rate, steps, phase]')
-    }
-    if (!(speed > 0 && start >= 0)) throw new Error('An actor needs speed above 0 and start from 0: reverse the path')
-    if (loop && loop !== 'bounce') throw new Error(`The loop of an actor is 'bounce' or left out, not ${loop}`)
-    if (path) {
-      actor.len = pathLength(path)
-      const stuck =
-        actor.path.length < 2 || actor.path.some((p, i) => i > 0 && pathLength([actor.path[i - 1], p]) === 0)
-      if (stuck) throw new Error('An actor path needs two or more points, and no point twice in a row')
-    }
+    checkActor(actor)
+    if (actor.path) actor.plan = schedule(actor, this.cam.yaw * RAD)
     this.actors.push(actor)
     return actor
+  }
+
+  // Two or more figures in a conversation: they take turns to speak, the others look over and nod.
+  talk(...group) {
+    const members = new Set(group.filter((actor) => this.actors.includes(actor)))
+    if (group.length < 2 || members.size < group.length)
+      throw new Error('stage.talk(a, b, ...) takes two or more figures, each of them from stage.actor()')
+    converse(group)
+  }
+
+  // [x, y, z] of a figure's feet at t, for what stays with it: a light, flies, steam.
+  where(actor, t) {
+    const { x, z } = place(actor, t)
+    return [x, floorAt(actor, x, z, (...point) => this.ground(...point)), z]
   }
 
   // One effect sprite for this frame; call it from the recipe's fx().

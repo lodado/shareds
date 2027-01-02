@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0 — 2027-01-02
+
+- `painterly-pixel-3d`: people move like people, and a recipe still says no more than a path and a speed or the name of a pose. A walk is planned from its footprints: a planted foot keeps its place until it is lifted, the body is carried over it from heel strike to toe-off, and corners are rounded with the head ahead of the shoulders and the feet. With `loop: 'bounce'` a figure stops at each end, looks round, turns with four steps on the spot and walks back (`wait` sets the seconds); it used to flip over in one picture. Whoever stands or sits shifts the weight, breathes, holds a look and changes the posture of the arms, one thing at a time. The tool decides the grip: a mug is sipped from, and a hoe that is not at work stands on the ground with a hand on it.
+- New poses `work` and `eat`, tool `phone`, and options `look` (a point to come back to), `seated`, `desk` and `wait`. `stage.talk(a, b, …)` lets a group take turns: one speaks with the hands, the others look over and nod. `stage.where(actor, t)` says where somebody stands, for a light or an effect that follows.
+- The audit also reports a figure that turns by more than 15° from one picture to the next, because two corners of its path lie too close together or it takes one too fast.
+- Changed for recipes: `tweak` puts a hand on a place or adds to the head and the torso and no longer sets joint angles, `steps` is gone because everybody has twelve pictures a second, and legs have a `foot` part of their own. A walk of more than 2 m/s, a corner of more than 120° and a path with the same point twice stop the build with a message. A scene made with 0.15.0 keeps its own copy of the engine and runs on as it is.
+- `references/asset-production.md` has the values behind this, from step length to the seconds a look is held, for building it on another engine. The example scene is cast anew: nobody appears or vanishes in view at any angle of the viewer.
+
 ## 0.15.0 — 2027-01-02
 
 - New skill `painterly-pixel-3d`: a 3D environment that reads as hand-painted pixel art, from a measured breakdown of the reference to a QA sign-off. Eight production stages (pre-production, blockout, look-dev, assets, lighting, grading and palette, optimization, QA) each end in a gate with numbers and the command that measures them. `measure.py` reads value, saturation, noise, rest areas, character height and silhouette step from a frame, `fit_palette.py` fits a palette in OKLab that keeps small accents, `check_upscale.py` proves whole-pixel enlargement.
