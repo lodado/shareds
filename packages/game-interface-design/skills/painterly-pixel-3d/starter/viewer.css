@@ -10,6 +10,22 @@
   font-size: 16px;
   line-height: 1.5;
   -webkit-text-size-adjust: 100%;
+  /* Without it a taller picture brings a scrollbar, the narrower page a smaller picture, and that flickers forever. */
+  scrollbar-gutter: stable;
+}
+/* High-contrast themes repaint backgrounds, and the chosen layer and the slider are made of nothing else. */
+@media (forced-colors: active) {
+  :root {
+    --page: Canvas;
+    --ink: CanvasText;
+    --soft: CanvasText;
+    --line: CanvasText;
+    --accent: Highlight;
+  }
+  .layers,
+  .turn input {
+    forced-color-adjust: none;
+  }
 }
 *,
 *::before,
@@ -89,7 +105,6 @@ h1 {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--page);
-  font-weight: 600;
 }
 .layers input:focus-visible + span {
   position: relative;
@@ -101,12 +116,19 @@ h1 {
   min-width: 84px;
   cursor: pointer;
 }
+.drive {
+  display: flex;
+  flex: 1 1 328px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  max-width: 588px;
+}
 .turn {
   display: flex;
-  flex: 1 1 260px;
+  flex: 1 1 220px;
   align-items: center;
   gap: 12px;
-  max-width: 480px;
 }
 .turn output {
   width: 4ch;
@@ -175,12 +197,14 @@ h1 {
 /* viewer.js sets the size, always a whole number of device pixels for each pixel of the picture. */
 .stage {
   background: #0b0c0e;
-  cursor: grab;
   touch-action: pan-y;
   -webkit-user-select: none;
   user-select: none;
 }
-.stage:active {
+[data-state='drawn'] .stage {
+  cursor: grab;
+}
+[data-state='drawn'] .stage:active {
   cursor: grabbing;
 }
 .stage canvas {

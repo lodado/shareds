@@ -23,12 +23,14 @@
           <label><input type="radio" name="layer" value="2" autocomplete="off" /><span>Albedo</span></label>
           <label><input type="radio" name="layer" value="3" autocomplete="off" /><span>Lighting</span></label>
         </fieldset>
-        <label class="turn">
-          <span>Angle</span>
-          <input type="range" min="-30" max="30" step="1" value="0" autocomplete="off" disabled />
-          <output>0°</output>
-        </label>
-        <button class="play" type="button" disabled>Pause</button>
+        <div class="drive">
+          <label class="turn">
+            <span>Angle</span>
+            <input type="range" min="-30" max="30" step="1" value="0" aria-valuetext="0°" autocomplete="off" disabled />
+            <output>0°</output>
+          </label>
+          <button class="play" type="button" disabled>Pause</button>
+        </div>
       </div>
       <p class="note" role="status">Loading the scene.</p>
       <div class="stage"></div>

@@ -101,8 +101,9 @@ async function start() {
   engine.canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault()
     state.lost += 1
-    stop('The graphics context was lost.')
-    if (state.lost <= RETRIES) setTimeout(run, 1000 * state.lost)
+    const again = state.lost <= RETRIES
+    stop(`The graphics context was lost. ${again ? 'Starting again.' : 'Reload the page to try again.'}`)
+    if (again) setTimeout(run, 1000 * state.lost)
   })
   state.view = new View(engine, recipe)
   engine.canvas.setAttribute('role', 'img')
@@ -124,8 +125,8 @@ function turnTo(value) {
   state.turn = Math.max(-LIMIT, Math.min(LIMIT, value))
   const shown = Math.round(state.turn)
   angle.value = shown
-  angle.setAttribute('aria-valuetext', `${shown} degrees`)
   degrees.textContent = `${shown}°`
+  angle.setAttribute('aria-valuetext', degrees.textContent)
   state.dirty = true
   wake()
 }
@@ -168,6 +169,6 @@ calm.addEventListener('change', () => {
 document.addEventListener('visibilitychange', wake)
 
 setPlaying(state.playing)
-new ResizeObserver(fit).observe(main)
+new ResizeObserver(fit).observe(document.querySelector('.bar')) // as wide as main, but not resized by the picture
 watchRatio()
 run()
