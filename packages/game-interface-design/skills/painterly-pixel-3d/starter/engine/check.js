@@ -24,3 +24,10 @@ export function onlyKnown(given, known, what, texts = known) {
 export function onlyNumbers(values, what) {
   if (!values.every(Number.isFinite)) throw new Error(`${what}: not a number in [${values.join(', ')}]`)
 }
+
+// A pane of glass or of light is opaque without its strength a, and gone with a corner too few.
+export function checkPane(pane, what) {
+  onlyKnown(pane, ['q', 'color', 'a'], `key of ${what}`, ['color'])
+  if (pane.q?.length !== 4) throw new Error(`${what} needs q, four corners [x, y, z]`)
+  onlyNumbers([pane.a, ...pane.q.flatMap(([x, y, z]) => [x, y, z])], `${what}, a and the corners q`)
+}

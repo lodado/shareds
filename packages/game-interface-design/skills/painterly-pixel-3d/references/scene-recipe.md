@@ -99,7 +99,7 @@ Metres, radians, y up. The default camera looks along −x −z at 30° pitch an
 ## Recipe keys
 
 `sun`, `surface` and `build` are required. An unknown key stops the build with the list of known ones. Defaults stand
-in brackets, and the ranges are those of the five worked scenes.
+in brackets, and the ranges are those of the worked scenes.
 
 - `title`: shown by the viewer. `seed` (5): random numbers of the cards. `back` (`#101418`): colour where nothing is drawn.
 - `cam`: `target` [x, y, z] (origin), and `ppm` (33.94), `pitch` (30), `yaw` (45), `half` (21.3, half size of the painted
@@ -121,7 +121,7 @@ in brackets, and the ranges are those of the five worked scenes.
   shows in the water.
 - `rays`: sun shafts. `k` (.1), `len` (10 m), `top` (8 m), `color`. They need shade to stand out from, such as trees or a roof;
   in the open they only lift the shadows, so start at .03 there.
-- `post`: `bloom` (0, used .3–.6) above `threshold` (.9), `gain` and `lift` as [r, g, b] (1 and 0; used .92–1.07 and 0–.08), `sat` (1),
+- `post`: `bloom` (0, used .3–.6) above `threshold` (.9), `gain` and `lift`, a number or [r, g, b] (1 and 0; used .92–1.07 and 0–.08), `sat` (1),
   `gamma` (1), `outline` round characters (.35), `dither` (0, keep it).
 - `grass`: `cells` per side, always given, over `spread` metres (`cam.half`) to either side of the origin. Tufts per metre =
   cells / (2 · spread): 190–240 cells over 15–17 m give 6–8.
@@ -275,9 +275,9 @@ pushes a side view across its width and is how a boat, bus or machine starts.
   out of the frame, or the last point must equal the first. Two whose paths cross meet sooner or later unless one round
   takes both the same time.
 - **Height:** `y` metres above the ground; with `flat: true` above y = 0, for floors and stools. `scale` (1).
-- **Poses:** `pose` is one of `walk shamble idle sit crouch hoeing water sweep aim` (`idle`), or of `carry hold umbrella`,
-  which walk on a path and stand without one. Any other pose on a path slides, which is right only for someone riding something. `sit`
-  puts the hips 0.45 m above `y`: 0 on a chair, 0.42 on a bar stool.
+- **Poses:** `pose` is one of `walk shamble idle sit crouch hoeing water sweep aim` (`walk` on a path, else `idle`), or of
+  `carry hold umbrella`, which walk on a path and stand without one. Any other pose on a path slides, which is right only
+  for someone riding something. `sit` puts the hips 0.45 m above `y`: 0 on a chair, 0.42 on a bar stool.
 - **Tools:** `toolR`, `toolL`: `hoe can basket lantern bat broom umbrella rod mug bag`. Pair the `umbrella` pose with
   the `umbrella` tool, `carry` with `basket`, `hoeing` with `hoe`, `water` with `can`, `sweep` with `broom`.
 - **Human:** colours for `skin top legs hair shoes eye` and, when worn, `hood cap beanie scarf gloves skirt`,
@@ -332,8 +332,9 @@ at `shots/<name>-sheet.png` and `shots/<name>-figures.png`.
    `node scripts/shot.mjs <name> --zoom 4 --crop x,y,160,90`. Numbers do not find a pole in front of a face.
 6. `node scripts/palette.mjs <name>`. Import the file it writes and set `palette`; fit again after any change of light or
    colour. A lamp that changes needs one second of `--t` for each of its states.
-7. Save the approved frame for browsers that cannot draw it: `node scripts/shot.mjs <name> --size 704x360`, copied to
-   `scenes/<name>.png`. `node scripts/page.mjs <name> --no-webgl` shows the viewer with it.
+7. Save the approved frame for browsers that cannot draw it: `node scripts/shot.mjs <name> --size 704x360 --out shots/still`,
+   then copy `shots/still/<name>-t3.png` to `scenes/<name>.png`. `node scripts/page.mjs <name> --no-webgl` shows the viewer
+   with it.
 
 ## What usually goes wrong
 

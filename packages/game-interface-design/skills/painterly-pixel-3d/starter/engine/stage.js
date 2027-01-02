@@ -1,6 +1,6 @@
 // What a recipe's build(), update() and fx() receive. Nothing here needs a GPU, so tools can build a scene in Node.
 import { actorKit } from './actors.js'
-import { lookUp, onlyKnown, onlyNumbers } from './check.js'
+import { checkPane, lookUp, onlyKnown, onlyNumbers } from './check.js'
 import { Cards } from './flora.js'
 import { Kit } from './kit.js'
 import { RAD, rgb, TAU, toLinear } from './math.js'
@@ -65,6 +65,7 @@ export class Stage {
     this.lights = []
     this.effects = this.effectBuffers(recipe.fx ? recipe.fxMax ?? MAX_EFFECTS : 0)
     recipe.build(this)
+    for (const list of ['glass', 'cones']) this[list].forEach((pane, i) => checkPane(pane, `stage.${list}[${i}]`))
   }
 
   effectBuffers(max) {
@@ -127,7 +128,7 @@ export class Stage {
   // A figure with one pose loop, standing at pos or walking along path.
   actor(o) {
     if (this.actors.length === MAX_ACTORS) throw new Error(`A scene holds ${MAX_ACTORS} actors at most`)
-    const defaults = { pose: 'idle', pos: [0, 0], yaw: 0, scale: 1, rate: 1, steps: 8 }
+    const defaults = { pose: o.path ? 'walk' : 'idle', pos: [0, 0], yaw: 0, scale: 1, rate: 1, steps: 8 }
     const actor = { ...defaults, phase: this.actors.length * 1.7, ...o, kit: actorKit(o) }
     const { path, pos, y = 0, yaw, scale, rate, steps, phase, speed = 1, start = 0, loop } = actor
     for (const [x, z, ...more] of path ?? [pos]) {

@@ -28,9 +28,10 @@ different pixels.
 | `scripts/` | the check, the palette fit, screenshots, the catalogue, the path audit and the local server                     |
 | `viewer.*` | the page: drag or slide to turn, layers, play and pause, whole-pixel enlargement at any size and pixel ratio    |
 
-To add a scene, write `scenes/<name>.js` and open `/?scene=<name>`. Nothing else needs a change. When it is done, save a
-frame as `scenes/<name>.png` (`node scripts/shot.mjs <name> --size 704x360`): the viewer shows it where the scene cannot
-run. The keys, calls, materials and sprites are in the skill's `references/scene-recipe.md`.
+To add a scene, write `scenes/<name>.js` and open `/?scene=<name>`. Nothing else needs a change. When it is done, run
+`node scripts/shot.mjs <name> --size 704x360 --out shots/still` and copy `shots/still/<name>-t3.png` to `scenes/<name>.png`:
+the viewer shows it where the scene cannot run. The keys, calls, materials and sprites are in the skill's
+`references/scene-recipe.md`.
 
 To put a scene on your own page, keep `engine/` and the scene, load `three` by import map or bundler, and follow
 `viewer.js`: one `await createEngine()` per page, one `new View(engine, recipe)` per scene, `view.render(seconds, { turn,

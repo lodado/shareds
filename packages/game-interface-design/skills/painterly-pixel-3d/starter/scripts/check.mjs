@@ -4,6 +4,8 @@
 //   <scene>-sheet.png     the frame and its lighting at 1:1, four seconds, four angles, the layers, the blocks that are
 //                         too busy to rest the eye (the calm ones are covered), a thumbnail
 //   <scene>-figures.png   every figure in the picture, four times enlarged
+import { rmSync } from 'node:fs'
+import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { visit } from './browser.mjs'
@@ -144,6 +146,7 @@ await visit('/scripts/frame.html', { software: o.software }, async (page) => {
   files.push(save(`${scene}-t${t}`, made.frame), save(`${scene}-t${t}-ids`, made.ids))
   save(`${scene}-sheet`, made.overview)
   if (made.figures) save(`${scene}-figures`, made.figures)
+  else rmSync(path.join(o.out, `${scene}-figures.png`), { force: true }) // the one of an earlier run
   if (made.absent.length > 0) console.log(`not in the picture at ${t} s: ${made.absent.join(', ')}`)
   const varies = ['redrawn', 'rebuilt'].filter((how) => made[how])
   if (varies.length > 0) process.exitCode = 1

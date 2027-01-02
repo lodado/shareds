@@ -46,6 +46,7 @@ const CONTROL = 256 // texels along one side of the baked control and height map
 const FLAT_LIGHT = 0.55 // ambient occlusion when a recipe names none
 
 const vec3 = (a) => new Vector3(...a)
+const channels = (v) => vec3(Array.isArray(v) ? v : [v, v, v]) // one number stands for red, green and blue
 const u = (value) => ({ value })
 const light = (color, k = 1) => vec3(toLinear(hex(color))).multiplyScalar(k)
 const nearest = { minFilter: NearestFilter, magFilter: NearestFilter }
@@ -432,8 +433,8 @@ export class View {
       uBloomK: u(this.post.bloom),
       uDither: u(this.post.dither),
       uOutline: u(this.post.outline),
-      uGain: u(vec3(this.post.gain)),
-      uLift: u(vec3(this.post.lift)),
+      uGain: u(channels(this.post.gain)),
+      uLift: u(channels(this.post.lift)),
       uSat: u(this.post.sat),
       uGamma: u(this.post.gamma),
     })

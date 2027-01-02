@@ -7,7 +7,13 @@ import process from 'node:process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { lookUp, onlyKnown, onlyNumbers, SCENE_NAME } from '../skills/painterly-pixel-3d/starter/engine/check.js'
+import {
+  checkPane,
+  lookUp,
+  onlyKnown,
+  onlyNumbers,
+  SCENE_NAME,
+} from '../skills/painterly-pixel-3d/starter/engine/check.js'
 import { fitPicture } from '../skills/painterly-pixel-3d/starter/engine/fit.js'
 import { polySdf } from '../skills/painterly-pixel-3d/starter/engine/math.js'
 import { pathLength } from '../skills/painterly-pixel-3d/starter/engine/motion.js'
@@ -273,6 +279,19 @@ test('a misspelt name, a missing number and an odd scene name are refused', () =
   }
   for (const name of ['lane', 'last-train', 'alley_2']) assert.match(name, SCENE_NAME)
   for (const name of ['', '../lane', 'my lane', 'lane.js', '골목']) assert.doesNotMatch(name, SCENE_NAME)
+})
+
+test('a pane of glass without its strength or with a corner too few is refused', () => {
+  const square = [0, 1, 1, 0].map((x, i) => [x, i > 1 ? 1 : 0, 0])
+  const pane = (o) => checkPane({ q: square, color: '#ffffff', a: 0.2, ...o }, 'stage.glass[0]')
+  pane({})
+  const unknown = 'Unknown key of stage.glass[0] "alpha". Known: q, color, a'
+  assert.throws(() => pane({ alpha: 0.2 }), { message: unknown })
+  assert.throws(() => pane({ a: null }), { message: /^stage\.glass\[0\], a and the corners q: not a number in \[, 0,/ })
+  const corners = { message: 'stage.glass[0] needs q, four corners [x, y, z]' }
+  assert.throws(() => pane({ q: square.slice(1) }), corners)
+  assert.throws(() => pane({ q: null }), corners)
+  assert.throws(() => pane({ q: square.map(([x, y]) => [x, y]) }), { message: /not a number in \[0\.2, 0, 0, , 1, 0, ,/ })
 })
 
 test('a number on the command line is refused when it is none or out of its range', () => {

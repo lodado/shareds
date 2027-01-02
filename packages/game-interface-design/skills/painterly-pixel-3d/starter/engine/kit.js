@@ -85,7 +85,8 @@ export class Kit {
 
   // Runs fn with a local frame moved to x, y, z and turned by ry, rx, rz (radians).
   at(x, y, z, ry, fn, rx = 0, rz = 0, s = 1) {
-    onlyNumbers([x, y, z, ry, rx, rz, ...[s].flat()], 'A prop or a frame, [x, y, z, ry, rx, rz, scale]')
+    // ry may be left out, for a prop that looks to +z
+    onlyNumbers([x, y, z, ry ?? 0, rx, rz, ...[s].flat()], 'A prop or a frame, [x, y, z, ry, rx, rz, scale]')
     this.stack.push(this.M.clone())
     const e = new Euler(rx, ry, rz, 'YXZ')
     const q = new Quaternion().setFromEuler(e)

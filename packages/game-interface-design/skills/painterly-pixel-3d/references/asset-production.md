@@ -91,4 +91,4 @@ Keep the densest cluster next to the focal point and stop adding when the thumbn
 | Grass instances     | 36,000–58,000, mostly rejected in the vertex shader |
 | Animated characters | 3–13 rigs of 13 bones                               |
 | Practical lights    | 0–17                                                |
-| Palette             | 80–92 colours                                       |
+| Palette             | 80–96 colours                                       |

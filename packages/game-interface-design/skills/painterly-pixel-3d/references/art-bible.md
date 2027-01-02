@@ -96,4 +96,4 @@ One line per row. Each line holds a number, a named colour or a rule that a scre
 | Brushwork       | vertical grass strokes 1–2 × 6–12 px; mown patches without strokes cover 26% of the meadow               |
 | Scale chart     | adult 1.68 m = 48–53 px, crop row pitch 0.8 m = 16.6 px, guardrail 0.78 m = 23 px                        |
 | Targets         | luma p5/p50/p95 88/124/151, saturation p50 0.37, local contrast 24, silhouette step 23                   |
-| Result          | luma 79/120/156, saturation 0.35, local contrast 29, silhouette step 40, orphan pixels 0.7%              |
+| Result          | luma 78/120/157, saturation 0.34, local contrast 29, silhouette step 42, orphan pixels 0.7%              |
