@@ -86,8 +86,8 @@ The starter holds these values; on another engine they are the targets to set up
   against the hips, arms swing against the legs, and the forearm drags behind the elbow.
 - **Turns.** Round a corner from 0.8 m before the point. The head leads by 0.4 s, then the shoulders, then the feet.
   Somebody who turns back stops, looks round and takes four steps on the spot. No turn is faster than 15° from one picture
-  to the next: a right angle holds that up to 1.6 m/s, a corner of 120° up to 0.8, and two right angles need 1 m between
-  them at 0.8 m/s, 1.6 m at 1.6.
+  to the next: a right angle holds that up to 1.6 m/s, a corner of 120° up to 0.8. A right angle needs 1 m to the next one,
+  or to the end of the path, at 0.8 m/s and 1.6 m at 1.6.
 - **Moving hold.** People who wait are still in 55–85% of the pictures, least with a mug, most on a seat. What moves, moves
   alone and eases in and out: the weight goes to the other leg every 6 s (hip up on that side, shoulders against it), a
   look is held for 3 s and turned in 0.3 s, the arms take another posture every 11 s, a breath lifts the chest by one
@@ -96,8 +96,8 @@ The starter holds these values; on another engine they are the targets to set up
   125°. Without that it whips from one side to the other.
 - **Tools.** The tool decides the grip and both hands stay on a long handle, clear of the chest. A stroke is anticipation,
   strike, a hold at the contact, recovery: 2.5 s for a hoe, 2 s for a broom. The edge of a hoe looks at the ground ahead and
-  then at the feet; the strike ends on the ground, 0.7–0.9 m ahead. A tool longer than the hand is high rests its end on
-  the ground.
+  then at the feet; the strike ends on the ground, 0.7–0.9 m ahead. At rest the long tool is fixed to the ground and the
+  hand is solved onto its handle: a tool that follows the hand moves with every breath.
 - **Conversation.** One after the other speaks for 4–5 s with the hands between belt and chin, a new gesture each second;
   the others turn their heads to the speaker up to half a second late, and nod. Nobody speaks twice in a row.
 - **Variety.** Seed sway, arm swing, foot roll and lean per figure, by up to a quarter, and the moment at which each rhythm

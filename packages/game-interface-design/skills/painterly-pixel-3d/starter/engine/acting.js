@@ -95,13 +95,23 @@ export const GRIPS = {
     at: chest(0, 0.1, 0.26),
   }),
   bat: (side) => ({ hand: chest(side * 0.17, 0.1, 0.17), tool: [-1.05, 0, -side * 0.12] }),
-  hoe: (side, c) => ({ hand: chest(side * 0.3, c.passing ? 0.04 : -0.03, 0.2) }), // off the ground on a path
-  broom: (side, c) => ({ hand: chest(side * 0.3, c.passing ? 0.11 : 0.05, 0.2) }),
+  hoe: (side) => ({ hand: chest(side * 0.3, 0.04, 0.2) }), // on a path; on the spot it stands, see STAFF
+  broom: (side) => ({ hand: chest(side * 0.3, 0.11, 0.2) }),
   rod: (side) => ({ hand: chest(side * 0.07, 0.02, 0.27), other: chest(-side * 0.02, -0.06, 0.2) }),
   phone(side, c) {
     const up = swell(event(c.t, c.seed + 70, 9, 2.6), 0.15, 0.15) // looks up now and then
     return { hand: chest(side * 0.05, 0.16 - 0.04 * up, 0.25), tool: [-0.5, 0, 0], nod: 0.42 * (1 - up), reads: 1 - up }
   },
+}
+// Tools that reach from the hand to the ground: metres from the grip to the lower end. Whoever stays on the spot and does
+// not work with one stands it beside the foot and keeps the hand on it, whatever the pose would do with that hand.
+export const LONG = { hoe: 0.87, broom: 0.94 }
+const STAFF = { sit: [0.32, 0.62, 0.22], crouch: [0.3, 0.5, 0.26] } // where that hand is, by stance
+function onStaff(act, { toolR, toolL }) {
+  const [x, y, z] = STAFF[act.stance] ?? [0.3, 0.96, 0.2]
+  const right = toolR in LONG ? world(-x, y, z) : act.right
+  const left = toolL in LONG ? world(x, y, z) : act.left
+  return { ...act, right, left }
 }
 // A thing that the recipe draws itself, in parts, is held the way the pose is called, or hangs from the hand.
 const OWN = {
@@ -122,7 +132,7 @@ const eyesOf = (actor) => (actor.seated || ['sit', 'crouch'].includes(actor.pose
 function towards({ x, z, yaw }, eyes, [px, py, pz]) {
   const away = Math.hypot(px - x, pz - z)
   const turn = nearAngle(Math.atan2(px - x, pz - z), yaw) - yaw
-  const seen = (1 - smooth(2.2, 2.8, Math.abs(turn))) * smooth(0.1, 0.6, away)
+  const seen = (1 - smooth(2.2, 2.8, Math.abs(turn))) * smooth(0.1, 0.3, away)
   return [clamp(turn, -1.35, 1.35), clamp((eyes - py) / Math.max(away, 0.1), -0.5, 0.6)].map((v) => v * seen)
 }
 
@@ -477,7 +487,7 @@ export const TWEAKS = {
 // The body of a figure at t. root is where it is, floor how high the ground lies there, step what its feet do on a path.
 export function perform(actor, t, { root, floor, step, ground }) {
   const seed = seedOf(actor)
-  const act = POSES[actor.pose]({
+  const posed = POSES[actor.pose]({
     t,
     seed,
     own: traits(seed),
@@ -490,5 +500,6 @@ export function perform(actor, t, { root, floor, step, ground }) {
     still: step ? step.still : 1,
     passing: Boolean(step),
   })
+  const act = step || posed.shaft ? posed : onStaff(posed, actor)
   return Object.entries(actor.tweak ?? {}).reduce((changed, [part, by]) => TWEAKS[part](changed, by, actor.scale), act)
 }

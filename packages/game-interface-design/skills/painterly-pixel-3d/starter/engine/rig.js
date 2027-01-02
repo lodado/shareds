@@ -1,7 +1,7 @@
 // The skeleton: a body, two feet and two hands in, one matrix per bone out. Legs and arms are solved backwards from where
 // the foot stands and the hand is, so a planted foot and a grip on a handle hold whatever the body does.
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
-import { perform, STANCES, walks } from './acting.js'
+import { LONG, perform, STANCES, walks } from './acting.js'
 import { clamp, lerp, smooth } from './math.js'
 import { ankle, floorAt, footing, LEG, nearAngle, place, seedOf, traits, WALK } from './motion.js'
 
@@ -17,7 +17,6 @@ const NECK = 0.47
 const SHOULDER = [0.2, 0.39]
 const HIP = [0.088, -0.02]
 const ARM = [0.26, 0.25]
-const LONG = { hoe: 0.87, broom: 0.94 } // tools, from the grip to the lower end
 
 const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z)
 const UP = V(0, 1, 0)
@@ -156,6 +155,14 @@ function arms(put, frames, act, swingAt) {
   )
 }
 
+// Tools hang or stand upright whatever the arm does, or lie along a shaft that both hands hold. A long one slides through
+// the hand: it stands still on the ground, and on a path it is carried just above it.
+function tool(grip, long, step, facing, [rx, ry, rz] = [0, 0, 0]) {
+  if (!long) return frame(grip, [rx, ry + facing, rz])
+  if (step) return frame(V(grip.x, Math.max(long + 0.06, grip.y), grip.z), [0, facing, 0])
+  return frame(V(grip.x, Math.max(long, grip.y - 0.2), grip.z), [0, 0, 0])
+}
+
 // Writes the bones of a figure at t. env: snap moves a Vector3 to the nearest whole pixel of the screen, unit is the
 // height of one pixel in metres, ground(x, z) the height of the terrain.
 export function poseActor(actor, bones, t, env) {
@@ -208,18 +215,12 @@ export function poseActor(actor, bones, t, env) {
     step && swings ? goal.lerp(swungHand(side, step, actor, shoulder), 1 - step.still) : goal,
   )
 
-  // Tools hang or stand upright whatever the arm does, or lie along a shaft that both hands hold. One that is longer than
-  // the hand is high leans ahead until its end rests on the ground.
-  const facing = act.torso[1]
   for (const [key, name] of [
     ['right', 'toolR'],
     ['left', 'toolL'],
   ]) {
-    const [rx, ry, rz] = act.turns?.[key] ?? [0, 0, 0]
     const grip = act.at?.[key] ? spotIn(frames, act.at[key]) : hands[key]
-    const long = LONG[actor[name]]
-    const lean = long ? Math.acos(clamp(grip.y / long)) : 0
-    put(name, frame(grip, [rx - lean, ry + facing, rz]))
+    put(name, tool(grip, LONG[actor[name]], step, act.torso[1], act.turns?.[key]))
   }
   if (act.shaft)
     put('toolR', limb(hands.right, hands.right.clone().sub(V(...act.shaft)), V(...(act.front ?? [0, 0, 1]))))

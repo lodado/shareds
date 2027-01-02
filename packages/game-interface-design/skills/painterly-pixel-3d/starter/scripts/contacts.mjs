@@ -160,15 +160,17 @@ function jumps(stage, i) {
   })
 }
 
-// Two corners close together, or one that is taken too fast.
+// Two corners close together, one next to an end of the path, or one that is taken too fast.
 function spins(stage, i) {
   const actor = stage.actors[i]
   if (!actor.path) return []
-  const { by, x, z } = sharpest(actor)
+  const seen = (point) => TURNS.some((turn) => visible(stage, actor, point, turn))
+  const { by, x, z } = sharpest(actor, seen)
   const degrees = Math.round(by / RAD)
   if (degrees <= SPIN) return []
   const text = `${name(stage, i)} turns by ${degrees} degrees from one picture to the next near ${at(x, z)}`
-  const advice = `leave ${2 * CUT} m between corners, cut a sharp one with a second point, or slow it down`
+  const room = `leave ${2 * CUT} m between corners and before an end of the path`
+  const advice = `${room}, cut a sharp corner with a second point, or slow it down`
   return [{ kind: 'spin', text: `${text}: ${advice}` }]
 }
 

@@ -86,9 +86,10 @@ function along({ points, way, heading, closed, len }, metres) {
   return [...between(points[i - 1], points[i], k), lerp(heading[i - 1], heading[i], clamp(k))]
 }
 
-// The sharpest turn on the way of a figure: by how many radians from one picture to the next, and where. The heading
-// changes evenly between two points of the curve, so it is enough to look from each point, ahead and back.
-export function sharpest({ plan: { route }, speed = WALK }) {
+// The sharpest turn on the way of a figure, where seen([x, z]) is true: by how many radians from one picture to the next,
+// and where. The heading changes evenly between two points of the curve, so it is enough to look from each point, ahead
+// and back.
+export function sharpest({ plan: { route }, speed = WALK }, seen = () => true) {
   const reach = speed / PICTURES
   const turns = route.way
     .flatMap((s) => [s, s - reach])
@@ -96,7 +97,8 @@ export function sharpest({ plan: { route }, speed = WALK }) {
       const [[x, z, from], [, , to]] = [along(route, s), along(route, s + reach)]
       return { by: Math.abs(nearAngle(to, from) - from), x, z }
     })
-  return turns.reduce((most, turn) => (turn.by > most.by ? turn : most))
+    .filter(({ x, z }) => seen([x, z]))
+  return turns.reduce((most, turn) => (turn.by > most.by ? turn : most), { by: 0 })
 }
 
 // ---- the schedule -----------------------------------------------------------

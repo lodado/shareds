@@ -295,6 +295,21 @@ test('the contact audit reports corners that spin a figure round', () => {
     [0, 0],
   ]
   assert.deepEqual(along(small), ['spin'], 'a closed round as well')
+  const end = [
+    [0, 0],
+    [0.5, 0],
+    [0.5, 20],
+  ]
+  assert.deepEqual(along(end, { loop: 'bounce' }), ['spin'], 'a corner right after the end of the path')
+  const lanes = (half) => [
+    [-half, 0],
+    [half, 0],
+    [half, 1],
+    [-half, 1],
+    [-half, 0],
+  ]
+  assert.deepEqual(along(lanes(20), { speed: 1.4 }), [], 'nobody sees how it turns round out of the picture')
+  assert.deepEqual(along(lanes(4), { speed: 1.4 }), ['spin'])
 })
 
 // How people move in the painterly starter, twelve pictures a second, without a renderer.
@@ -341,6 +356,18 @@ test('a planted foot keeps its place until it is lifted, and one foot always car
       assert.ok(feet.filter((pair) => pair[i].swing).length > SHOTS, `${what} drags foot ${i}`)
     }
   }
+})
+
+test('somebody who shambles steps short with one foot, over and over, and a walker with neither', () => {
+  const evenness = (pose) => {
+    const figure = walker(ACROSS, { pose, speed: 0.5 })
+    const standing = filmed((t) => footing(figure, t).feet, 10).filter(([left, right]) => !left.swing && !right.swing)
+    const steps = standing.map(([left, right]) => Math.abs(left.x - right.x))
+    return Math.min(...steps) / Math.max(...steps)
+  }
+  const [walks, shambles] = [evenness('walk'), evenness('shamble')]
+  assert.ok(walks > 0.99, `a walker's shorter step is ${walks} of the longer one`)
+  assert.ok(shambles > 0.4 && shambles < 0.7, `the shorter step of somebody who shambles is ${shambles} of the longer one`)
 })
 
 test('a walker takes a corner in a curve near the drawn line, without a jerk', () => {
@@ -614,7 +641,7 @@ test('a figure with a wrong number is refused, with the name of what is wrong', 
   for (const look of [[1], [1, 2, 3, 4], 2, 'tv', { x: 1, z: 2 }]) assert.throws(check({ look }), point)
   assert.throws(check({ look: [1, undefined] }), { message: 'What an actor looks at: not a number in [1, ]' })
   assert.throws(check({ tweak: { left: [0.1, 1] } }), { message: 'tweak.left of an actor is three numbers, [x, y, z]' })
-  check({ tweak: null, look: null })()
+  for (const none of [null, false]) check({ tweak: null, look: none })()
 })
 
 // The bones of a figure on flat ground, each as sixteen numbers, and points on them.
@@ -697,6 +724,13 @@ test('the head turns to what a figure looks at, and lets go of what is behind it
   const there = { yaw: Math.atan2(sign[0], sign[2]) }
   const looks = share(filmed(solved(person({ look: sign })), 120).map((bones) => turned(heading(bones), there) < 3))
   assert.ok(looks > 0.4, `looks there in ${looks} of the pictures`)
+  // over the shoulder as far as the neck goes, and down at a pot in front of the feet
+  const shoulder = [3 * Math.sin(2), 3 * Math.cos(2)]
+  const over = share(filmed(solved(person({ look: shoulder })), 120).map((bones) => heading(bones).yaw > 1.3))
+  assert.ok(over > 0.3, `looks over the shoulder in ${over} of the pictures`)
+  const pitches = filmed(solved(person({ look: [0, 0.5, 0.35] })), 120).map((bones) => -ahead(bones)[1])
+  const down = share(pitches.map((sine) => sine > Math.sin(0.55)))
+  assert.ok(down > 0.3, `looks down at the pot in ${down} of the pictures`)
 
   const steady = (actor, what) => {
     const film = filmed(solved(actor), 90)
@@ -730,7 +764,8 @@ function outline(draw) {
   return points
 }
 const [HOE, BROOM] = [outline(TOOLS.hoe), outline(TOOLS.broom)]
-const lowest = (film, tool) => film.map(({ toolR }) => Math.min(...tool.map((point) => on(toolR, point)[1])))
+const lowest = (film, tool, hand = 'toolR') =>
+  film.map((bones) => Math.min(...tool.map((point) => on(bones[hand], point)[1])))
 
 test('a hoe strikes the ground ahead of the feet, and a broom is swept along it', () => {
   // metres between the ground and the tool, and degrees that it may turn in one picture
@@ -764,6 +799,7 @@ test('handles and hands stay out of the chest', () => {
     ['sweep', 'broom', BROOM],
     ['idle', 'hoe', HOE],
     ['sit', 'broom', BROOM],
+    ['crouch', 'hoe', HOE],
   ]) {
     const top = Math.max(...tool.map(([, y]) => y))
     const handle = Array.from({ length: 9 }, (_, i) => [0, (top * i) / 8, 0])
@@ -775,19 +811,71 @@ test('handles and hands stay out of the chest', () => {
   }
 })
 
-test('a long tool stays out of the ground, and off it on a walk', () => {
-  for (const [toolR, tool] of [
-    ['hoe', HOE],
-    ['broom', BROOM],
-  ]) {
-    const deepest = (more) =>
-      Math.min(...[0, 1.7, 3.4, 5.1].flatMap((phase) => lowest(filmed(solved(person(more(phase))), 20), tool)))
-    for (const pose of ['sit', 'idle', 'crouch', 'shamble']) {
-      const deep = deepest((phase) => ({ pose, toolR, phase }))
-      assert.ok(deep > -0.01, `${pose} with a ${toolR}: ${deep} m`)
+// Every way to have a hoe or a broom in a hand, by pose, hand and chance.
+const LONG_TOOLS = [
+  { tool: 'hoe', points: HOE, work: 'hoeing' },
+  { tool: 'broom', points: BROOM, work: 'sweep' },
+]
+const withTool = (poses, hands = ['toolR', 'toolL']) =>
+  LONG_TOOLS.flatMap((held) =>
+    (poses ?? [held.work]).flatMap((pose) =>
+      hands.flatMap((hand) =>
+        [0, 1.7, 3.4, 5.1].map((phase) => {
+          const what = `${pose} with a ${held.tool} as ${hand}, phase ${phase}`
+          return { ...held, hand, what, figure: { pose, phase, [hand]: held.tool } }
+        }),
+      ),
+    ),
+  )
+const FORE = { toolR: 'foreR', toolL: 'foreL' }
+const topOf = (points) => Math.max(...points.map(([, y]) => y))
+// Metres from the handle to the middle of the head, and from a palm to the handle: beside it, and up from the grip.
+const fromFace = (held, points, head) => length(minus(on(held, [0, topOf(points), 0]), on(head, [0, 0.14, 0])))
+function grasp(held, fore) {
+  const off = minus(on(fore, PALM), on(held))
+  const up = dot(off, held.slice(4, 7))
+  return { up, beside: length(off.map((v, i) => v - held[i + 4] * up)) }
+}
+
+test('whoever stays on the spot stands a long tool still on the ground and keeps a hand on it', () => {
+  for (const { points, hand, what, figure } of withTool(['idle', 'sit', 'crouch', 'shamble', 'work', 'eat', 'aim'])) {
+    const film = filmed(solved(person(figure)), 30)
+    const places = film.map((bones) => points.flatMap((point) => on(bones[hand], point)))
+    const moves = Math.max(...between(places, (a, b) => length(minus(a, b))))
+    assert.ok(moves < 0.001, `${what}: the tool moves by ${moves} m in one picture`)
+    const height = lowest(film.slice(0, 1), points, hand)[0]
+    assert.ok(Math.abs(height) < 0.01, `${what}: the tool ends ${height} m above the ground`)
+    const beside = Math.max(...film.map((bones) => grasp(bones[hand], bones[FORE[hand]]).beside))
+    assert.ok(beside < 0.01, `${what}: the hand is ${beside} m beside the handle`)
+    const face = Math.min(...film.map((bones) => fromFace(bones[hand], points, bones.head)))
+    assert.ok(face > 0.14, `${what}: the handle ends ${face} m from the middle of the head`)
+  }
+})
+
+test('a long tool is carried just above the ground on a path, and a bag hangs from the hand', () => {
+  for (const { points, hand, what, figure } of withTool(['walk', 'shamble'])) {
+    const heights = lowest(filmed(solved(person({ ...walker(NORTH, figure) })), 20), points, hand)
+    const [low, high] = [Math.min(...heights), Math.max(...heights)]
+    assert.ok(low > 0.03 && high < 0.25, `${what}: ${low} to ${high} m above the ground`)
+    const glides = figure.pose === 'walk' && high - low < 0.01
+    assert.ok(!glides, `${what}: the tool does not go up and down with the body`)
+  }
+  for (const pose of ['idle', 'sit', 'hold']) {
+    const tilts = filmed(solved(person({ pose, toolR: 'bag' })), 20).map((bones) => bones.toolR[5])
+    assert.ok(Math.min(...tilts) > 0.999, `${pose}: the bag hangs askew`)
+  }
+})
+
+test('both hands work with a hoe or a broom, and the handle stays out of the face', () => {
+  for (const { points, hand, what, figure } of withTool(null, ['toolR'])) {
+    for (const bones of filmed(solved(person(figure)), 20)) {
+      const face = fromFace(bones[hand], points, bones.head)
+      assert.ok(face > 0.14, `${what}: the handle ends ${face} m from the middle of the head`)
+      const grasps = [bones.foreL, bones.foreR].map((fore) => grasp(bones[hand], fore))
+      // a hand is a ball of 0.045 m, a handle 0.019 m thick
+      const holds = grasps.every(({ up, beside }) => beside < 0.064 && up < topOf(points))
+      assert.ok(holds, `${what}: a hand is off the handle, ${JSON.stringify(grasps)}`)
     }
-    const above = deepest((phase) => ({ ...walker(NORTH, { phase }), toolR }))
-    assert.ok(above > 0.01, `a walk with a ${toolR}: ${above} m`)
   }
 })
 

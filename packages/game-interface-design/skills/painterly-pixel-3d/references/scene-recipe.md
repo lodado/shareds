@@ -273,13 +273,13 @@ looks round and changes the posture of the arms. Never write joint angles. Pictu
 
 - **Walking:** `speed` in m/s: 0.5 strolls, 0.8 (default) walks, 1.4 hurries; above 2, at another size 2 · √`scale`, people
   run, which is refused. The figure rounds off a corner from 0.8 m before the point: leave 0.3 m free on its inner side and
-  1.6 m to the next corner, otherwise it spins round and the check says so. No corner may turn by more than 120°: cut it
-  with a second point. `start` is metres already walked.
-- **Ends of a path:** without `loop` the figure starts over at the first point, so both ends must lie out of the frame (18 m
-  from `cam.target` is out of it at every angle of the viewer), or the last point must equal the first. With
-  `loop: 'bounce'` it stops at each end, looks round, turns on the spot and walks back; `wait` is the seconds it stands
-  there (2.4–5.6 by chance, at most 600). Two whose paths cross meet sooner or later unless one round takes both the same
-  time.
+  1.6 m to the next corner or to an end of the path, otherwise it spins round and the check says so. No corner may turn by
+  more than 120°: cut it with a second point. `start` is metres already walked.
+- **Ends of a path:** without `loop` the figure starts over at the first point, so both ends must lie out of the frame, or
+  the last point must equal the first. On the ground and at the default `ppm`, 18 m from `cam.target` is out of the frame at
+  every angle of the viewer; the check names an end that shows. With `loop: 'bounce'` the figure stops at each end, looks
+  round, turns on the spot and walks back; `wait` is the seconds it stands there (2.4–5.6 by chance, at most 600). Two whose
+  paths cross meet sooner or later unless one round takes both the same time.
 - **Chance:** `phase` seeds the gait, the posture and the moment of every move: try another number when nobody sips at the
   second of the still. Each figure has its own; give the same number to two who act in unison. `rate` is the tempo of
   `work eat crouch hoeing sweep` (1).
@@ -296,8 +296,8 @@ looks round and changes the posture of the arms. Never write joint angles. Pictu
   0.8–1.2 m apart with `yaw` towards each other.
 - **Tools:** `toolR`, `toolL`: `hoe can basket lantern bat broom umbrella rod mug bag phone`. The tool decides the grip, in
   every pose above except the working ones: `mug` is sipped from, `phone` read, `basket` takes both hands. Pair `hoeing`
-  with `hoe`, `water` with `can`, `sweep` with `broom`; in any other pose the end of a `hoe` or `broom` rests on the ground,
-  and on a path it is carried above it.
+  with `toolR: 'hoe'`, `water` with `toolR: 'can'`, `sweep` with `toolR: 'broom'`. In any other pose a `hoe` or `broom`
+  stands on the ground beside the foot and its hand stays on it; on a path it is carried above the ground.
 - **Human:** colours for `skin top legs hair shoes eye` and, when worn, `hood cap beanie scarf gloves skirt`,
   `open` (shirt front), `pack packTrim`. Set to true: `long`, `bun` (hair), `coat`, `bare` (forearms). `eye` in the
   colour of the skin closes the eyes.

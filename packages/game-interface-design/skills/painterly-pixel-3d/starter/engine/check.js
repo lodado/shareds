@@ -72,7 +72,7 @@ export function checkActor(actor) {
   checkWalk(actor)
   if (look && !(Array.isArray(look) && [2, 3].includes(look.length)))
     throw new Error('An actor looks at a point of the scene: look is [x, z] or [x, y, z]')
-  onlyNumbers(look ?? [], 'What an actor looks at')
+  onlyNumbers(look || [], 'What an actor looks at')
   for (const [part, by] of Object.entries(tweak ?? {})) {
     if (by?.length !== 3) throw new Error(`tweak.${part} of an actor is three numbers, [x, y, z]`)
     onlyNumbers(by, `tweak.${part} of an actor`)
