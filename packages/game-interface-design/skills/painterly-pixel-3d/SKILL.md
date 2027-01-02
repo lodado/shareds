@@ -1,6 +1,6 @@
 ---
 name: painterly-pixel-3d
-description: 'Art-direct, build or review a 3D environment rendered as painterly, high-detail pixel art (미형 도트, 3D 도트 배경, 쿼터뷰·아이소메트릭 도트): measured reference breakdown, art bible, blockout, look-dev, kits and foliage at one texel density, low-resolution deferred rendering, practical lights, weather, reflections, palette LUT and a measured QA sign-off, with a three.js starter that already renders a finished scene. Use to match a reference screenshot, to build quarter-view streets, farms, interiors, weather or night scenes, or to fix a pixel-art 3D scene that looks noisy, flat or just downscaled. Not for box-built dioramas with outlines (pixel-art-diorama), frame-by-frame sprites (pixel-sprite-animation) or one rotating object (sprite-stacking).'
+description: 'Art-direct, build or review a 3D environment rendered as painterly, high-detail pixel art (미형 도트, 3D 도트 배경, 쿼터뷰·아이소메트릭 도트): measured reference breakdown, art bible, blockout, look-dev, kits and foliage at one texel density, low-resolution deferred rendering, practical lights, weather, reflections, people who walk and act, palette LUT and a measured QA sign-off, with a three.js starter that already renders a finished scene. Use to match a reference screenshot, to build quarter-view streets, farms, interiors, weather or night scenes, or to fix a pixel-art 3D scene that looks noisy, flat or just downscaled, or whose people slide. Not for box-built dioramas with outlines (pixel-art-diorama), frame-by-frame sprites (pixel-sprite-animation) or one rotating object (sprite-stacking).'
 allowed-tools:
   - Bash
 metadata:
@@ -126,12 +126,16 @@ most 1.3× the reference, orphan pixels ≤ 1%, calm blocks ≥ 25% of the frame
    leaf clusters over a dark inner volume, 16 px grass tufts at 6–8 per metre, tinted from a tint map that is
    separate from the ground albedo.
 4. Rig characters from rigid parts. Exaggerate head, hands, hats and tools by 10–25% until the silhouette
-   reads, and animate at 8 steps per cycle with the root snapped to whole pixels.
-5. Draw lettering by hand on a 20-texel grid with 3-texel strokes, mapped to the sign's plane.
-6. Dress the set in passes: structure, use (who was here, doing what), wear, then living things.
+   reads.
+5. Animate at 12 poses a second, hips and feet on whole pixels. Plan a walk from its footprints and lock each
+   stance foot to its print; solve legs and arms backwards from feet and hands. Give everybody on the spot a moving
+   hold: one thing moves at a time, then rests. The starter does all of this from a path, a speed and a pose name.
+6. Draw lettering by hand on a 20-texel grid with 3-texel strokes, mapped to the sign's plane.
+7. Dress the set in passes: structure, use (who was here, doing what), wear, then living things.
 
 **Gate:** texel density is constant on every asset; nothing that must read is under 2 px; each prop has a user
-or a cause. Recipes and budgets: [asset production](references/asset-production.md).
+or a cause; a planted foot stays on its print and nobody turns by more than 15° between two pictures. Recipes,
+motion values and budgets: [asset production](references/asset-production.md).
 
 ## Stage 5 — Lighting and atmosphere
 

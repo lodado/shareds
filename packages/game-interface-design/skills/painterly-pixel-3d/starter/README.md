@@ -21,12 +21,12 @@ node scripts/page.mjs rainy-alley --no-webgl          # the same in a browser th
 `CHROME_PATH` names the browser when it is not found. `--software` renders without a GPU, slower and with slightly
 different pixels.
 
-| Folder     | Holds                                                                                                           |
-| ---------- | --------------------------------------------------------------------------------------------------------------- |
-| `scenes/`  | one recipe per scene, its palette, and a saved frame for browsers without WebGL 2                               |
-| `engine/`  | `renderer.js` and `shaders.glsl` draw; `stage.js` is what a recipe works with; the rest is its library of parts |
-| `scripts/` | the check, the palette fit, screenshots, the catalogue, the path audit and the local server                     |
-| `viewer.*` | the page: drag or slide to turn, layers, play and pause, whole-pixel enlargement at any size and pixel ratio    |
+| Folder     | Holds                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------ |
+| `scenes/`  | one recipe per scene, its palette, and a saved frame for browsers without WebGL 2                            |
+| `engine/`  | `stage.js` is what a recipe works with; `renderer.js` draws; `acting.js` holds the poses; the rest is parts  |
+| `scripts/` | the check, the palette fit, screenshots, the catalogue, the path audit and the local server                  |
+| `viewer.*` | the page: drag or slide to turn, layers, play and pause, whole-pixel enlargement at any size and pixel ratio |
 
 To add a scene, write `scenes/<name>.js` and open `/?scene=<name>`. Nothing else needs a change. When it is done, run
 `node scripts/shot.mjs <name> --size 704x360 --out shots/still` and copy `shots/still/<name>-t3.png` to `scenes/<name>.png`:

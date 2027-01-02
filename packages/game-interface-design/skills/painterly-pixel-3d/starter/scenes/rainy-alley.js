@@ -119,8 +119,7 @@ export default {
         [-5.2, 1.0],
         [-17.4, 0.64],
       ],
-      speed: 0.62,
-      start: 14.6,
+      start: 13.43,
       toolR: 'umbrella',
       top: '#d8d2c4',
       coat: true,
@@ -129,22 +128,29 @@ export default {
       long: true,
       scarf: '#b8484c',
     })
+    // the clerk carries goods from one shelf to the other
     stage.actor({
       pose: 'carry',
-      pos: [-2.45, -2.72],
+      path: [
+        [-2.3, -2.8],
+        [-3.75, -2.95],
+      ],
+      speed: 0.7,
+      loop: 'bounce',
+      wait: 6,
       y: 0.1,
       flat: true,
-      yaw: 0.35,
       top: '#d9506a',
       legs: '#2f3446',
       hair: '#33262a',
       open: '#f0e6da',
       bun: true,
       toolR: 'basket',
-      rate: 0.6,
     })
     stage.actor({
-      pose: 'sit',
+      pose: 'eat',
+      seated: true,
+      desk: 0.66,
       pos: [-5.3, -2.78],
       y: 0.42,
       flat: true,
@@ -155,7 +161,7 @@ export default {
       pack: '#c9803e',
     })
     stage.actor({
-      pose: 'hold',
+      pose: 'work',
       pos: [6.55, -3.02],
       y: 0.1,
       flat: true,
@@ -165,10 +171,9 @@ export default {
       hair: '#3a2a28',
       beanie: '#b8484c',
       bare: true,
-      rate: 1.3,
     })
     stage.actor({
-      pose: 'idle',
+      pose: 'eat',
       pos: [5.35, -1.5],
       yaw: PI * 0.95,
       top: '#5d7a5c',
@@ -182,7 +187,7 @@ export default {
         [2.3, -8.5],
         [2.3, -2.6],
       ],
-      speed: 0.4,
+      speed: 0.7,
       start: 1.5,
       loop: 'bounce',
       toolR: 'umbrella',
