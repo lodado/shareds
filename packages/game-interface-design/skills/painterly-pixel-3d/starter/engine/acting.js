@@ -3,7 +3,7 @@
 //
 // Body space: metres at scale 1, x to the left of the figure, y up from the ground, z ahead. Rotations are [x, y, z] in
 // radians against the upright body, not against the bone before: a lean of the spine tilts neither the head nor the arms.
-import { clamp, hash, lerp, smooth, TAU } from './math.js'
+import { clamp, hash, lerp, modulo, smooth, TAU } from './math.js'
 import { floorAt, nearAngle, place, seedOf, traits } from './motion.js'
 
 // ---- time -------------------------------------------------------------------
@@ -41,7 +41,7 @@ const swell = (at, up = 0.25, down = 0.3) => (at < 0 ? 0 : Math.min(ease(at / up
 
 // Key positions on a loop: [[moment 0..1, value], ...], eased from one to the next.
 function keys(at, list) {
-  const a = ((at % 1) + 1) % 1
+  const a = modulo(at, 1)
   const i = list.findLastIndex(([when]) => when <= a)
   const [from, to] = [list.at(i), list[(i + 1) % list.length]]
   const begin = i < 0 ? from[0] - 1 : from[0]
@@ -95,8 +95,8 @@ export const GRIPS = {
     at: chest(0, 0.1, 0.26),
   }),
   bat: (side) => ({ hand: chest(side * 0.17, 0.1, 0.17), tool: [-1.05, 0, -side * 0.12] }),
-  hoe: (side) => ({ hand: chest(side * 0.3, -0.03, 0.2) }),
-  broom: (side) => ({ hand: chest(side * 0.3, 0.05, 0.2) }),
+  hoe: (side, c) => ({ hand: chest(side * 0.3, c.passing ? 0.04 : -0.03, 0.2) }), // off the ground on a path
+  broom: (side, c) => ({ hand: chest(side * 0.3, c.passing ? 0.11 : 0.05, 0.2) }),
   rod: (side) => ({ hand: chest(side * 0.07, 0.02, 0.27), other: chest(-side * 0.02, -0.06, 0.2) }),
   phone(side, c) {
     const up = swell(event(c.t, c.seed + 70, 9, 2.6), 0.15, 0.15) // looks up now and then
@@ -117,23 +117,28 @@ function gripOf(actor, hand) {
 // ---- eyes -------------------------------------------------------------------
 const eyesOf = (actor) => (actor.seated || ['sit', 'crouch'].includes(actor.pose) ? 1.1 : 1.5) * actor.scale
 
-// [yaw, pitch] of the head, against the body, to a point of the scene.
+// [yaw, pitch] of the head, against the body, to a point of the scene. The look lets go of what is behind the figure or at
+// its feet: otherwise the head would whip from one shoulder to the other.
 function towards({ x, z, yaw }, eyes, [px, py, pz]) {
+  const away = Math.hypot(px - x, pz - z)
   const turn = nearAngle(Math.atan2(px - x, pz - z), yaw) - yaw
-  return [clamp(turn, -1.35, 1.35), clamp((eyes - py) / Math.hypot(px - x, pz - z), -0.5, 0.6)]
+  const seen = (1 - smooth(2.2, 2.8, Math.abs(turn))) * smooth(0.1, 0.6, away)
+  return [clamp(turn, -1.35, 1.35), clamp((eyes - py) / Math.max(away, 0.1), -0.5, 0.6)].map((v) => v * seen)
 }
 
-// People in a conversation take turns. The one who speaks moves the hands in beats and looks at the others one by one;
-// they look over and nod.
+// People in a conversation speak one after the other, round and round. The one who speaks moves the hands in beats and
+// looks at the others one by one; they look over and nod.
 const TURN = 4.6 // seconds
 const GLANCE = TURN / 2
-export const converse = (group) =>
+export function converse(group) {
+  if (group.some((actor) => actor.talk))
+    throw new Error('A figure takes part in one conversation: name everybody in one stage.talk()')
   group.forEach((actor, index) => Object.assign(actor, { talk: { seed: seedOf(group[0]), index, group } }))
+}
 function speaker({ seed, group }, t) {
   const k = Math.floor(t / TURN)
-  const order = (i) => Math.floor(hash(seed, 7 * i) * group.length)
-  const who = order(k) === order(k - 1) ? (order(k) + 1) % group.length : order(k)
-  return { who, at: t - k * TURN }
+  const first = Math.floor(hash(seed, 7) * group.length)
+  return { who: modulo(first + k, group.length), at: t - k * TURN }
 }
 function partner(talk, slot) {
   const { group, index } = talk
@@ -319,7 +324,7 @@ export const POSES = {
   },
   // Bowl to mouth. Leans over the bowl, looks up after some bites.
   eat(c) {
-    const desk = c.desk ?? (c.seated ? 0.72 : 0.98)
+    const desk = c.desk ?? (c.seated ? 0.72 : 0.95)
     const body = c.seated ? sitting(c) : standing(c, 0.6)
     const u = (c.t * c.rate) / 3.1 + hash(c.seed, 41)
     const at = u - Math.floor(u)
@@ -361,22 +366,23 @@ export const POSES = {
   // Lift, a short hold, a fast strike, a stop in the ground, the pull towards the feet.
   hoeing(c) {
     const [angle, y, z, lean, low] = keys((c.t * c.rate) / 2.5 + hash(c.seed, 62), [
-      [0, [-0.95, 0.9, 0.34, 0.42, -0.05]],
-      [0.34, [0.85, 1.2, 0.34, 0.06, 0]],
-      [0.42, [0.92, 1.22, 0.32, 0.02, 0]],
-      [0.53, [-0.92, 0.93, 0.44, 0.44, -0.06]],
-      [0.63, [-0.92, 0.93, 0.44, 0.44, -0.06]],
-      [0.84, [-1.02, 0.95, 0.27, 0.34, -0.04]],
+      [0, [-0.95, 0.9, 0.54, 0.32, -0.05]],
+      [0.34, [0.85, 1.2, 0.49, 0.06, 0]],
+      [0.42, [0.92, 1.22, 0.47, 0.02, 0]],
+      [0.53, [-0.92, 0.82, 0.56, 0.44, -0.06]],
+      [0.63, [-0.92, 0.82, 0.56, 0.44, -0.06]],
+      [0.84, [-1.02, 0.85, 0.49, 0.32, -0.04]],
     ])
-    const shaft = [0, -Math.sin(angle), -Math.cos(angle)] // from the blade to the other end
+    const [sin, cos] = [Math.sin(angle), Math.cos(angle)]
     return {
       stance: 'stride',
       hips: { x: 0.02, y: low - 0.015, z: lerp(0, 0.05, clamp(lean / 0.44)), r: [0.1, -0.1, 0] },
       torso: [lean, 0.08, 0],
       head: [0.25 + lean * 0.4, 0, 0],
       right: world(-0.04, y, z),
-      left: world(0.02, y + shaft[1] * 0.34, z + shaft[2] * 0.34),
-      shaft,
+      left: world(0.02, y - 0.25 * sin, z - 0.25 * cos),
+      shaft: [0, -sin, -cos], // from the blade to the other end
+      front: [0, -cos, sin], // the blade: it points to the ground ahead, then to the feet
       breath: 0,
     }
   },
@@ -390,7 +396,7 @@ export const POSES = {
       [0.78, [0.02, 0.1, 0]],
     ])
     const tip = [x, 0.03 + y, 0.78 - 0.1 * Math.abs(x)]
-    const way = [-0.05 + 0.3 * x - tip[0], 1.17 - tip[1], 0.19 - tip[2]]
+    const way = [-0.05 + 0.3 * x - tip[0], 1.17 - tip[1], 0.35 - tip[2]]
     const shaft = way.map((v) => v / Math.hypot(...way))
     const along = (metres) => world(...tip.map((v, i) => v + shaft[i] * metres))
     return {

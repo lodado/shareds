@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 // eslint-disable-next-line test/no-import-node-test -- standalone package contract checks.
@@ -19,9 +20,25 @@ import {
 } from '../skills/painterly-pixel-3d/starter/engine/check.js'
 import { fitPicture } from '../skills/painterly-pixel-3d/starter/engine/fit.js'
 import { polySdf } from '../skills/painterly-pixel-3d/starter/engine/math.js'
-import { ankle, footing, LEG, period, place, schedule } from '../skills/painterly-pixel-3d/starter/engine/motion.js'
+import {
+  ankle,
+  footing,
+  LEG,
+  period,
+  place,
+  schedule,
+  sharpest,
+} from '../skills/painterly-pixel-3d/starter/engine/motion.js'
 import { contacts } from '../skills/painterly-pixel-3d/starter/scripts/contacts.mjs'
 import { numbers } from '../skills/painterly-pixel-3d/starter/scripts/options.mjs'
+
+// The painterly skeleton is solved with the vectors of three.js, which this package does not install: a stand-in does it.
+const THREE = new URL('fixtures/three-math.mjs', import.meta.url).href
+registerHooks({
+  resolve: (name, context, next) => (name === 'three' ? { url: THREE, shortCircuit: true } : next(name, context)),
+})
+const { ID, newSkeleton, poseActor } = await import('../skills/painterly-pixel-3d/starter/engine/rig.js')
+const { TOOLS } = await import('../skills/painterly-pixel-3d/starter/engine/actors.js')
 
 // Structural and headless checks that need no install; typecheck, Steiger, build and browser run in a copy.
 const STARTER = fileURLToPath(new URL('../skills/threejs-game-wireframe/starter/', import.meta.url))
@@ -245,10 +262,39 @@ test('the contact audit reports a looping walk that begins or ends where the cam
     [0, 0],
     [3, 0],
     [3, 3],
+    [0, 3],
     [0, gap],
   ]
   assert.deepEqual(loop(round(0)), [], 'a closed round has no seam')
   assert.deepEqual(loop(round(0.3)), ['frame', 'frame'], 'a gap of ten pixels is a jump')
+})
+
+test('the contact audit reports corners that spin a figure round', () => {
+  const along = (points, more) => kinds({ actors: [walker(points, more)] })
+  const twoCorners = (apart) => [
+    [-20, 0],
+    [0, 0],
+    [0, apart],
+    [-20, apart],
+  ]
+  assert.deepEqual(along(twoCorners(1)), [])
+  assert.deepEqual(along(twoCorners(0.5)), ['spin'])
+  const oneCorner = [
+    [-20, 0],
+    [0, 0],
+    [0, 20],
+  ]
+  assert.deepEqual(along(oneCorner, { speed: 1.6 }), [])
+  assert.deepEqual(along(oneCorner, { speed: 1.9 }), ['spin'], 'a fast walk needs a wider curve')
+  assert.deepEqual(along(oneCorner, { pose: 'sit', speed: 5 }), ['spin'], 'and so does a rider')
+  const small = [
+    [0, 0],
+    [0.6, 0],
+    [0.6, 0.6],
+    [0, 0.6],
+    [0, 0],
+  ]
+  assert.deepEqual(along(small), ['spin'], 'a closed round as well')
 })
 
 // How people move in the painterly starter, twelve pictures a second, without a renderer.
@@ -278,6 +324,7 @@ test('a planted foot keeps its place until it is lifted, and one foot always car
     [ROUND, {}],
     [CORNER, { loop: 'bounce' }],
     [CORNER, { loop: 'bounce', pose: 'shamble', speed: 0.3 }],
+    ...[0, 1.7, 3.4, 5.1].map((phase) => [ROUND, { pose: 'shamble', speed: 0.5, phase }]),
   ]
   for (const [route, more] of walks) {
     const figure = walker(route, more)
@@ -305,6 +352,20 @@ test('a walker takes a corner in a curve near the drawn line, without a jerk', (
   assert.ok(Math.max(...off) < 0.3, `${Math.max(...off)} m beside the path`)
 })
 
+test('the sharpest turn of a way is the largest one between any two pictures', () => {
+  const zigzag = walker([
+    [-20, 0],
+    [0, 0],
+    [0.1, 0.5],
+    [0.1, 20],
+  ])
+  const moments = Array.from({ length: 8000 }, (_, i) => (i / 8000) * (period(zigzag) - 1 / SHOTS))
+  const most = Math.max(...moments.map((t) => turned(place(zigzag, t), place(zigzag, t + 1 / SHOTS))))
+  const { by, x, z } = sharpest(zigzag)
+  assert.ok(Math.abs((by * 180) / Math.PI - most) < 0.1, `${(by * 180) / Math.PI} degrees, seen ${most}`)
+  assert.ok(Math.hypot(x, z) < 1, `found at ${x}, ${z}`)
+})
+
 test('a figure that bounces stops at either end, turns on the spot and walks back', () => {
   const route = [
     [0, 0],
@@ -321,6 +382,20 @@ test('a figure that bounces stops at either end, turns on the spot and walks bac
   const back = way.filter(({ x }, k) => k > 0 && x < way[k - 1].x - 0.01)
   assert.ok(back.every(({ yaw }) => turned({ yaw }, { yaw: -Math.PI / 2 }) < 1e-6), 'faces where it goes')
   assert.equal(walker(route, { loop: 'bounce', wait: 3 }).plan.lap, figure.plan.lap, 'the same figure every time')
+})
+
+test('a figure is somewhere before second zero too, for a trail that is drawn behind it', () => {
+  const route = [
+    [0, 0],
+    [4, 0],
+  ]
+  for (const more of [{}, { loop: 'bounce' }, { loop: 'bounce', start: 5 }]) {
+    const figure = walker(route, more)
+    for (const t of [0.1, 2, period(figure) - 0.1]) {
+      const [now, before] = [t, t - 3 * period(figure)].map((when) => place(figure, when))
+      assert.ok(gap(now, before) < 1e-6 && turned(now, before) < 1e-3, `${JSON.stringify(more)} at ${t} s`)
+    }
+  }
 })
 
 test('start counts the metres a figure has walked already, the way back included', () => {
@@ -342,7 +417,7 @@ test('a path that nobody could walk is refused', () => {
   assert.throws(() => checkPath([[0, 0]]), few)
   assert.throws(() => checkPath([CORNER[0], CORNER[0], CORNER[1]]), few)
   const sharp = (x, z) => ({
-    message: `An actor path turns back at [${x}, ${z}]: cut that corner with a second point, or end there with loop: 'bounce'`,
+    message: `An actor path turns back at [${x}, ${z}]: cut that corner with a second point 1.6 m on, or end there with loop: 'bounce'`,
   })
   const there = [CORNER[0], CORNER[1]]
   assert.throws(() => checkPath([...there, [0, 1]]), sharp(5, 0))
@@ -454,6 +529,27 @@ test('in a conversation the one whom the others look at moves the hands, and eve
   })
 })
 
+test('nobody in a conversation speaks twice in a row', () => {
+  const TURN = 4.6 // seconds
+  for (const people of [2, 3, 4]) {
+    const group = Array.from({ length: people }, (_, i) => person({ pos: [i, 0], phase: 3 + 1.7 * i }))
+    converse(group)
+    // the one who speaks moves the hands most
+    const moves = group.map((actor) => {
+      const still = between(filmed(acted(actor), 40 * TURN), (a, b) => unmoved([a.left, a.right], [b.left, b.right]))
+      const turn = (k) => still.filter((_, i) => Math.floor((i + 0.5) / SHOTS / TURN) === k)
+      return Array.from({ length: 40 }, (_, k) => 1 - share(turn(k)))
+    })
+    const speakers = moves[0].map((_, k) => moves.reduce((best, list, i) => (list[k] > moves[best][k] ? i : best), 0))
+    assert.ok(
+      speakers.every((who, k) => who !== speakers[k - 1]),
+      `${people} people: ${speakers.join(' ')}`,
+    )
+    const second = { message: 'A figure takes part in one conversation: name everybody in one stage.talk()' }
+    assert.throws(() => converse([group[0], person({})]), second)
+  }
+})
+
 test('look, seated, desk and tweak change what they name', () => {
   const window = [3, 1.2, 2]
   const looking = filmed(acted(person({ look: window })), 120)
@@ -508,14 +604,191 @@ test('a figure with a wrong number is refused, with the name of what is wrong', 
   for (const more of [{ speed: 0 }, { speed: -1 }, { scale: 0 }]) {
     assert.throws(check(more), { message: 'An actor needs speed and scale above 0' })
   }
-  for (const more of [{ start: -1 }, { wait: -1 }]) assert.throws(check(more), { message: /start and wait from 0/ })
+  check({ path: ACROSS, loop: 'bounce', wait: 600, start: 1e4 })()
+  for (const more of [{ start: -1 }, { start: Infinity }]) assert.throws(check(more), { message: /start from 0/ })
+  for (const wait of [-1, 601, Infinity]) assert.throws(check({ wait }), { message: /waits 0 to 600 seconds/ })
   assert.throws(check({ loop: 'loop' }), { message: "The loop of an actor is 'bounce' or left out, not loop" })
   const fast = { message: 'An actor of scale 0.64 walks at 1.6 m/s at most, not 1.7: nobody runs here' }
   assert.throws(check({ path: ACROSS, pose: 'walk', speed: 1.7, scale: 0.64 }), fast)
   const point = { message: 'An actor looks at a point of the scene: look is [x, z] or [x, y, z]' }
-  for (const look of [[1], [1, 2, 3, 4], 2]) assert.throws(check({ look }), point)
+  for (const look of [[1], [1, 2, 3, 4], 2, 'tv', { x: 1, z: 2 }]) assert.throws(check({ look }), point)
   assert.throws(check({ look: [1, undefined] }), { message: 'What an actor looks at: not a number in [1, ]' })
   assert.throws(check({ tweak: { left: [0.1, 1] } }), { message: 'tweak.left of an actor is three numbers, [x, y, z]' })
+  check({ tweak: null, look: null })()
+})
+
+// The bones of a figure on flat ground, each as sixteen numbers, and points on them.
+const solved = (actor) => (t) => {
+  const bones = newSkeleton()
+  poseActor(actor, bones, t, { snap: (v) => v, unit: 1 / 34, ground: () => 0 })
+  return Object.fromEntries(Object.entries(ID).map(([name, i]) => [name, bones[i].elements]))
+}
+const on = (m, [x, y, z] = [0, 0, 0]) => [0, 1, 2].map((i) => m[i] * x + m[i + 4] * y + m[i + 8] * z + m[i + 12])
+const minus = (a, b) => a.map((v, i) => v - b[i])
+const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0)
+const length = (a) => Math.sqrt(dot(a, a))
+const PALM = [0, -0.25, 0] // on the forearm
+const NORTH = [
+  [0, -20],
+  [0, 20],
+]
+// The joints of both sides of each figure at a few moments. Side 1 is the left one.
+const limbs = (figures) =>
+  figures.flatMap((actor) =>
+    [0.4, 3.25, 11, 27.5, 28, 61.75].flatMap((t) => {
+      const bones = solved(actor)(t)
+      return [1, -1].map((side) => {
+        const at = (name, point) => on(bones[name + (side === 1 ? 'L' : 'R')], point)
+        const [hip, knee, foot] = [at('thigh'), at('shin'), at('foot')]
+        const [shoulder, elbow, hand, tool] = [at('arm'), at('fore'), at('fore', PALM), at('tool')]
+        const what = `${actor.pose}${actor.seated ? ', seated,' : ''} at ${t} s, side ${side}`
+        return { actor, t, side, bones, hip, knee, foot, shoulder, elbow, hand, tool, what }
+      })
+    }),
+  )
+const STROLLERS = ['walk', 'hold', 'shamble'].map((pose) => person(walker(NORTH, { pose })))
+
+test('knees bend ahead and elbows out, and no bone is torn off, stretched or mirrored', () => {
+  // from the line between the two ends of a limb to the joint in its middle
+  const bow = (a, joint, b) => {
+    const [way, off] = [minus(b, a), minus(joint, a)]
+    return off.map((v, i) => v - (way[i] * dot(way, off)) / dot(way, way))
+  }
+  const cross = ([a, b, c], [d, e, f]) => [b * f - c * e, c * d - a * f, a * e - b * d]
+  const handed = (m) => dot(cross(m.slice(0, 3), m.slice(4, 7)), m.slice(8, 11)) // -1 for a mirror image
+  const poses = Object.keys(POSES).flatMap((pose) => [person({ pose }), person({ pose, seated: true, phase: 4.1 })])
+  const bows = limbs([...poses, ...STROLLERS]).map(({ side, bones, hip, knee, foot, shoulder, elbow, hand, what }) => {
+    const long = [minus(hip, knee), minus(knee, foot), minus(shoulder, elbow)].map(length)
+    assert.ok(length(minus(long, [...LEG, 0.26])) < 1e-9, `${what}: bones of ${long} m`)
+    for (const [name, m] of Object.entries(bones))
+      assert.ok(Math.abs(handed(m) - 1) < 1e-9, `${what}: ${name} is mirrored or squeezed`)
+    const [ahead, out] = [bow(hip, knee, foot)[2], side * dot(bow(shoulder, elbow, hand), bones.torso.slice(0, 3))]
+    assert.ok(ahead > -1e-9, `${what}: the knee bends back by ${ahead} m`)
+    assert.ok(out > -1e-9, `${what}: the elbow bends into the body by ${out} m`)
+    return [ahead, out]
+  })
+  const [knees, elbows] = [0, 1].map((i) => bows.filter((bent) => bent[i] > 0.05).length)
+  assert.ok(knees > 40 && elbows > 40, `${knees} bent knees and ${elbows} bent elbows are few to judge by`)
+})
+
+test('legs reach their footprints, and hands stay on their own side and keep hold of a tool', () => {
+  for (const { side, bones, hip, foot, what } of limbs(Object.keys(POSES).map((pose) => person({ pose })))) {
+    assert.ok(side * (hip[0] - on(bones.hips)[0]) > 0.05 && side * foot[0] > 0.05, `${what}: a leg on the wrong side`)
+  }
+  for (const { actor, t, side, foot, hand, what } of limbs(STROLLERS)) {
+    const print = footing(actor, t).feet[side === 1 ? 0 : 1]
+    const [ahead, up] = ankle(print.pitch)
+    const there = [print.x + Math.sin(print.yaw) * ahead, up + print.lift, print.z + Math.cos(print.yaw) * ahead]
+    assert.ok(print.swing || length(minus(foot, there)) < 0.01, `${what}: the foot misses its print`)
+    assert.ok(side * hand[0] > 0.1 || actor.pose === 'shamble', `${what}: the arms cross in a walk`)
+  }
+  const carriers = ['idle', 'sit', 'hold'].map((pose) => person({ pose, toolR: 'mug', toolL: 'bag' }))
+  for (const { hand, tool, what } of limbs([...carriers, person(walker(NORTH, { toolR: 'phone', toolL: 'can' }))]))
+    assert.ok(length(minus(hand, tool)) < 1e-9, `${what}: the hand lets go`)
+})
+
+// Degrees from where the head looks in one picture to where it looks in the next, and its heading in radians.
+const ahead = ({ head }) => minus(on(head, [0, 0, 1]), on(head))
+const shakes = (film) => between(film, (a, b) => (Math.acos(Math.min(1, dot(ahead(a), ahead(b)))) * 180) / Math.PI)
+const heading = (bones) => ({ yaw: Math.atan2(ahead(bones)[0], ahead(bones)[2]) })
+
+test('the head turns to what a figure looks at, and lets go of what is behind it or underfoot', () => {
+  const sign = [3, 1.2, 2]
+  const there = { yaw: Math.atan2(sign[0], sign[2]) }
+  const looks = share(filmed(solved(person({ look: sign })), 120).map((bones) => turned(heading(bones), there) < 3))
+  assert.ok(looks > 0.4, `looks there in ${looks} of the pictures`)
+
+  const steady = (actor, what) => {
+    const film = filmed(solved(actor), 90)
+    assert.ok(film.flatMap(({ head }) => head).every(Number.isFinite), `${what}: the head is gone`)
+    const most = Math.max(...shakes(film))
+    assert.ok(most < 30, `${what}: the head jumps by ${most} degrees`)
+  }
+  const back = { loop: 'bounce' }
+  const line = [
+    [0, 0],
+    [4, 0],
+  ]
+  steady(person({ ...walker(line, back), look: [9, 0] }), 'a sign beyond the end of the path')
+  steady(person({ ...walker(line, back), look: [4, 0] }), 'a thing at the end of the path')
+  steady(person({ look: [0, 0] }), 'a thing underfoot')
+  const pair = [0, 0.9].map((start) => person(walker(line, { ...back, start, wait: 1, phase: start })))
+  converse(pair)
+  steady(pair[0], 'one who walks behind')
+  steady(pair[1], 'one who walks in front')
+})
+
+// The ends and corners of a tool, from the calls that draw it. Bristles give way: of a cone the middle counts.
+function outline(draw) {
+  const points = []
+  const corners = [-1, 1].flatMap((a) => [-1, 1].map((b) => [a / 2, b / 2]))
+  draw({
+    limb: (from, to) => points.push(from, to),
+    box: (x, y, z, _w, h, d) => points.push(...corners.map(([a, b]) => [x, y + a * h, z + b * d])),
+    cyl: (x, y, z, _low, _high, h) => points.push([x, y, z], [x, y + h, z]),
+  })
+  return points
+}
+const [HOE, BROOM] = [outline(TOOLS.hoe), outline(TOOLS.broom)]
+const lowest = (film, tool) => film.map(({ toolR }) => Math.min(...tool.map((point) => on(toolR, point)[1])))
+
+test('a hoe strikes the ground ahead of the feet, and a broom is swept along it', () => {
+  // metres between the ground and the tool, and degrees that it may turn in one picture
+  for (const [pose, toolR, tool, near, most] of [
+    ['hoeing', 'hoe', HOE, [-0.05, 0.01], 60],
+    ['sweep', 'broom', BROOM, [0, 0.07], 20],
+  ]) {
+    const film = filmed(solved(person({ pose, toolR })), 12)
+    const heights = lowest(film, tool)
+    const down = Math.min(...heights)
+    const works = film.filter((_, k) => heights[k] < down + 0.03)
+    const reaches = works.map((bones) => on(bones.toolR, [0, -0.85, 0])[2])
+    assert.ok(down > near[0] && down < near[1], `${pose}: the tool comes down to ${down} m`)
+    assert.ok(works.length > 0.3 * film.length, `${pose}: on the ground in ${works.length} of ${film.length} pictures`)
+    assert.ok(Math.min(...reaches) > 0.5, `${pose}: ${Math.min(...reaches)} m ahead, into the own feet`)
+    for (const axis of [4, 8]) {
+      const same = between(film, (a, b) => dot(a.toolR.slice(axis, axis + 3), b.toolR.slice(axis, axis + 3)))
+      const by = (Math.acos(Math.min(1, ...same)) * 180) / Math.PI
+      assert.ok(by < most, `${pose}: the tool turns by ${by} degrees in one picture`)
+    }
+  }
+})
+
+test('handles and hands stay out of the chest', () => {
+  const inChest = (m, point) => {
+    const [x, y, z] = [0, 4, 8].map((i) => dot(minus(point, on(m)), m.slice(i, i + 3)))
+    return Math.abs(x) < 0.185 && y > -0.03 && y < 0.43 && Math.abs(z) < 0.115
+  }
+  for (const [pose, toolR, tool] of [
+    ['hoeing', 'hoe', HOE],
+    ['sweep', 'broom', BROOM],
+    ['idle', 'hoe', HOE],
+    ['sit', 'broom', BROOM],
+  ]) {
+    const top = Math.max(...tool.map(([, y]) => y))
+    const handle = Array.from({ length: 9 }, (_, i) => [0, (top * i) / 8, 0])
+    const through = filmed(solved(person({ pose, toolR })), 30).filter((bones) => {
+      const hands = [on(bones.foreL, PALM), on(bones.foreR, PALM)]
+      return [...handle.map((point) => on(bones.toolR, point)), ...hands].some((point) => inChest(bones.torso, point))
+    })
+    assert.equal(through.length, 0, `${pose} with a ${toolR}: in the chest in ${through.length} pictures`)
+  }
+})
+
+test('a long tool stays out of the ground, and off it on a walk', () => {
+  for (const [toolR, tool] of [
+    ['hoe', HOE],
+    ['broom', BROOM],
+  ]) {
+    const deepest = (more) =>
+      Math.min(...[0, 1.7, 3.4, 5.1].flatMap((phase) => lowest(filmed(solved(person(more(phase))), 20), tool)))
+    for (const pose of ['sit', 'idle', 'crouch', 'shamble']) {
+      const deep = deepest((phase) => ({ pose, toolR, phase }))
+      assert.ok(deep > -0.01, `${pose} with a ${toolR}: ${deep} m`)
+    }
+    const above = deepest((phase) => ({ ...walker(NORTH, { phase }), toolR }))
+    assert.ok(above > 0.01, `a walk with a ${toolR}: ${above} m`)
+  }
 })
 
 test('the painterly picture grows by whole device pixels and keeps its CSS width whole at every pixel ratio', () => {

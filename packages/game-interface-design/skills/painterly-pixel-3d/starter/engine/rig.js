@@ -17,6 +17,7 @@ const NECK = 0.47
 const SHOULDER = [0.2, 0.39]
 const HIP = [0.088, -0.02]
 const ARM = [0.26, 0.25]
+const LONG = { hoe: 0.87, broom: 0.94 } // tools, from the grip to the lower end
 
 const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z)
 const UP = V(0, 1, 0)
@@ -207,7 +208,8 @@ export function poseActor(actor, bones, t, env) {
     step && swings ? goal.lerp(swungHand(side, step, actor, shoulder), 1 - step.still) : goal,
   )
 
-  // Tools hang or stand upright whatever the arm does, or lie along a shaft that both hands hold.
+  // Tools hang or stand upright whatever the arm does, or lie along a shaft that both hands hold. One that is longer than
+  // the hand is high leans ahead until its end rests on the ground.
   const facing = act.torso[1]
   for (const [key, name] of [
     ['right', 'toolR'],
@@ -215,7 +217,10 @@ export function poseActor(actor, bones, t, env) {
   ]) {
     const [rx, ry, rz] = act.turns?.[key] ?? [0, 0, 0]
     const grip = act.at?.[key] ? spotIn(frames, act.at[key]) : hands[key]
-    put(name, frame(grip, [rx, ry + facing, rz]))
+    const long = LONG[actor[name]]
+    const lean = long ? Math.acos(clamp(grip.y / long)) : 0
+    put(name, frame(grip, [rx - lean, ry + facing, rz]))
   }
-  if (act.shaft) put('toolR', limb(hands.right, hands.right.clone().sub(V(...act.shaft)), V(0, 0, 1)))
+  if (act.shaft)
+    put('toolR', limb(hands.right, hands.right.clone().sub(V(...act.shaft)), V(...(act.front ?? [0, 0, 1]))))
 }

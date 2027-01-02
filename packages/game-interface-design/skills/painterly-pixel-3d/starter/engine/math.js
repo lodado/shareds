@@ -3,6 +3,7 @@ export const TAU = Math.PI * 2
 export const RAD = Math.PI / 180
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 export const lerp = (a, b, t) => a + (b - a) * t
+export const modulo = (x, n) => ((x % n) + n) % n // the rest from 0 to n, for an x below zero too
 export const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a))
   return t * t * (3 - 2 * t)

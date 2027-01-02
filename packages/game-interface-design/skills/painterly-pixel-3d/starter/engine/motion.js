@@ -1,11 +1,12 @@
 // Where a figure and its feet are at a given second. No renderer in here: the contact audit runs the same code in Node.
 // The footprints come first. A planted foot keeps its place on the ground and the body is carried over it, so nothing
 // slides, whatever the path, the speed or the size of the figure.
-import { clamp, hash, lerp, smooth, TAU } from './math.js'
+import { clamp, hash, lerp, modulo, smooth, TAU } from './math.js'
 
 export const WALK = 0.8 // metres per second
+const PICTURES = 12 // in a second
 const RATIO = 0.39 // step length squared by speed: people lengthen and quicken their steps in one proportion
-const CUT = 0.8 // metres before a corner of the path where the turn begins
+export const CUT = 0.8 // metres before a corner of the path where the turn begins
 const SEAM = 0.1 // metres between the two ends of a closed round
 const WIDTH = { walk: 0.06, stand: 0.1 } // metres from the middle line to either foot
 const TOES = 0.14 // radians that the feet point outward
@@ -78,11 +79,24 @@ function trace(path) {
 
 // [x, z, heading] after s metres. An open path goes on straight beyond its ends, for the feet that are already there.
 function along({ points, way, heading, closed, len }, metres) {
-  const s = closed ? ((metres % len) + len) % len : metres
+  const s = closed ? modulo(metres, len) : metres
   let i = 1
   while (i < way.length - 1 && way[i] < s) i += 1
   const k = (s - way[i - 1]) / (way[i] - way[i - 1])
   return [...between(points[i - 1], points[i], k), lerp(heading[i - 1], heading[i], clamp(k))]
+}
+
+// The sharpest turn on the way of a figure: by how many radians from one picture to the next, and where. The heading
+// changes evenly between two points of the curve, so it is enough to look from each point, ahead and back.
+export function sharpest({ plan: { route }, speed = WALK }) {
+  const reach = speed / PICTURES
+  const turns = route.way
+    .flatMap((s) => [s, s - reach])
+    .map((s) => {
+      const [[x, z, from], [, , to]] = [along(route, s), along(route, s + reach)]
+      return { by: Math.abs(nearAngle(to, from) - from), x, z }
+    })
+  return turns.reduce((most, turn) => (turn.by > most.by ? turn : most))
 }
 
 // ---- the schedule -----------------------------------------------------------
@@ -139,11 +153,11 @@ function unwalked(steps, count) {
 function clock(actor, t) {
   const { route, step, beat, lap, parts } = actor.plan
   const start = actor.start ?? 0
-  if (!parts) return (t + start / (actor.speed ?? WALK)) % lap
+  if (!parts) return modulo(t + start / (actor.speed ?? WALK), lap)
   const metres = start % (2 * route.len)
   const back = metres > route.len
   const walk = parts.find((part) => part.kind === 'walk' && part.back === back)
-  return (t + walk.from + unwalked((back ? metres - route.len : metres) / step, walk.count) * beat) % lap
+  return modulo(t + walk.from + unwalked((back ? metres - route.len : metres) / step, walk.count) * beat, lap)
 }
 
 // The part under way at t. In a walk u counts its steps and s the metres walked.
@@ -228,7 +242,7 @@ function walkingFeet(actor, { u, count, back }) {
   const stops = Number.isFinite(count)
   const sideOf = (i) => ((i + lead) % 2 === 0 ? 1 : -1)
   const metres = (i) => {
-    const limps = sideOf(i) * gait.limp > 0 && i >= 0 && i < count - 1
+    const limps = sideOf(i) * gait.limp > 0 && (!stops || (i >= 0 && i < count - 1)) // not where it stands
     return ((stops ? clamp(i + 1, 0, count) : i + 1) - (limps ? Math.abs(gait.limp) : 0)) * step
   }
   const printOf = (i) => {
